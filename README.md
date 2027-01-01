@@ -1,10 +1,31 @@
 # ios6-6plus — Native Linux Port of iOS 6.1.4 for iPhone 6 Plus (`iPhone7,1` / `N56AP`)
 
-A native **Linux x86_64** build, patching, flashing, and tethered-boot toolkit for running **iOS 6.1.4 (`10B350`)** on the **iPhone 6 Plus (`iPhone7,1` / `N56AP`, Apple A8 `T7000`)** on top of an **iOS 10.2.1 (`14D27`)** XNU kernel — with **zero macOS / Xcode dependencies**.
+A native **Linux x86_64** build, kernel-patching, flashing, and tethered-boot toolkit for running **iOS 6.1.4 (`10B350`)** on the **iPhone 6 Plus (`iPhone7,1` / `N56AP`, Apple A8 `T7000`)** on top of an **iOS 10.2.1 (`14D27`)** XNU kernel — with **zero macOS / Xcode dependencies**.
 
-> **Tested on real hardware:** Verified end-to-end on Linux Mint x86_64 + a physical **iPhone 6 Plus (`N56AP`, 16 GB)** — booting to SpringBoard with working PowerVR GX6450 GPU acceleration, 5.5" `1080x1920` (`360x640pt @3x`) UI, multitouch (including sleep/wake), Wi-Fi (`BCM4345 Barbera`), Bluetooth (`BCM4345B0 Barbera`), front & rear cameras (`IMX237` / `IMX190` Athena ISP + flash), M8 motion coprocessor, Cydia, and OpenSSH.
+> **Tested on real hardware:** Verified end-to-end on Linux Mint x86_64 + a physical **iPhone 6 Plus (`N56AP`, 16 GB)** — booting cleanly to iOS 6.1.4 SpringBoard with PowerVR GX6450 GPU acceleration, 5.5" `1080x1920` (`360x640pt @3x`) UI, multitouch (including sleep/wake), Wi-Fi (`BCM4345 Barbera`), Bluetooth (`BCM4345B0 Barbera`), front & rear cameras (`IMX237` / `IMX190` Athena ISP + flash), M8 motion coprocessor, Cydia, and OpenSSH.
 
-> **Legal & redistribution notice:** This repository contains **no Apple firmware, IPSW, DMG, kernelcache, kext, or proprietary binaries**. All Apple system components are extracted and rebuilt locally on your Linux machine from official Apple IPSW files.
+> **Legal & redistribution notice:** This repository contains **no Apple firmware, IPSW, DMG, kernelcache, kext, decryption keys, or proprietary binaries**. All Apple system components are downloaded directly from Apple's official servers and rebuilt locally on your Linux machine.
+
+---
+
+## Table of Contents
+
+1. [Hardware Target & Architecture](#hardware-target--architecture)
+2. [Feature Compatibility Matrix](#feature-compatibility-matrix-verified-on-real-n56ap)
+3. [Expected Workspace Layout](#expected-workspace-layout)
+4. [Step-by-Step Installation Guide (Zero to SpringBoard)](#step-by-step-installation-guide-zero-to-springboard)
+   - [Step 1 — Install Linux System Packages](#step-1--install-linux-system-packages-linux-mint--ubuntu-x86_64)
+   - [Step 2 — Clone Repository & Setup Environment](#step-2--clone-repository--setup-environment)
+   - [Step 3 — Download All 4 Official Apple IPSWs into `ipsw/`](#step-3--download-all-4-official-apple-ipsws-into-ipsw)
+   - [Step 4 — Configure `boot/keys.env` and `boot/IM4M.n56`](#step-4--configure-bootkeysenv-and-bootim4mn56)
+   - [Step 5 — Build Bootchain, SSH Ramdisk, Audited Kernels & RootFS](#step-5--build-bootchain-ssh-ramdisk-audited-kernels--rootfs)
+   - [Step 6 — Flash iOS 6.1.4 to iPhone 6 Plus NAND (3-Tab Workflow)](#step-6--flash-ios-614-to-iphone-6-plus-nand-erases-device)
+   - [Step 7 — Daily Tethered Boot (After Every Power-Off)](#step-7--daily-tethered-boot-after-every-power-off)
+5. [Post-Install Maintenance, SSH, 5.5" UI Updates & Logs](#post-install-maintenance-ssh-55-ui-updates--logs)
+6. [Restoring Back to Stock iOS 12.5.8](#restoring-back-to-stock-ios-1258)
+7. [Troubleshooting](#troubleshooting)
+8. [Repository Structure](#repository-structure)
+9. [Upstream Credits & License](#upstream-credits--acknowledgments)
 
 ---
 
@@ -16,10 +37,10 @@ This toolkit is **hard-locked** to the **iPhone 6 Plus (`iPhone7,1` / `N56AP`)**
 |---|---|
 | **Device / Board** | iPhone 6 Plus — Model `iPhone7,1`, Board `N56AP`, `CPID 0x7000`, `BDID 0x04` |
 | **SoC / GPU** | Apple A8 (`T7000`), PowerVR GX6450 (`AGXMetalA8` + `OpenGLE1`/`DoubleSixGL` + `skeuse_mtlcd`) |
-| **Hardware Page Size** | **True 4 KB** (`radar_20804515=0 -use_hwpagesize`, `page_shift = 12`). All 7 A9 16 KB kernel workarounds and `iomfb_pa` contiguous-surface hacks are intentionally excluded; all 11 sites in `dyld_shared_cache_armv7s` are restored to 4 KB (`cache_4k_5s.py`). |
+| **Hardware Page Size** | **True 4 KB** (`radar_20804515=0 -use_hwpagesize`, `page_shift = 12`). All 7 A9 16 KB kernel workarounds and `iomfb_pa` contiguous-surface hacks are excluded; all 11 sites in `dyld_shared_cache_armv7s` are restored to 4 KB (`cache_4k_5s.py`). |
 | **Security Model** | **Pure-Python No-SEP** (`AppleKeyStoreUserClient::externalMethod` stub + `IOAESAccelerator` 32-bit / UID `0x835` / `0xbb8` FairPlay key). No `seprmvr64` binary required. |
 | **Display & UI** | 5.5" `1080x1920` (`360x640pt @3x`), `CA_DISABLE_DETACHED=1`, custom `SkeuseFullScreen.dylib` v2 (360x640pt `@3x` modal/splash/keyboard/app layouts + `@3x` shared artwork & Photos index-sheet fixes). |
-| **Host OS / Tooling** | Native Linux x86_64 (`ext4`): `clang`, `ld64.lld`, custom pure-Python 32-bit Mach-O linker (`scripts/_macho32_ld.py`), `ldid`, `pyimg4`, `capstone`, `lief`, `dmg2img`, `hfsprogs`, `7z`, `zstd`, `Pillow`, `gaster`, `irecovery`, `img4`. |
+| **Host OS / Tooling** | Native Linux x86_64 (`ext4`, **>= 25 GB free disk space**): `clang`, `ld64.lld`, custom pure-Python 32-bit Mach-O linker (`scripts/_macho32_ld.py`), `ldid`, `pyimg4`, `capstone`, `lief`, `dmg2img`, `hfsprogs`, `7z`, `zstd`, `Pillow`, `gaster`, `irecovery`, `img4`. |
 
 ---
 
@@ -42,139 +63,306 @@ This toolkit is **hard-locked** to the **iPhone 6 Plus (`iPhone7,1` / `N56AP`)**
 
 ---
 
-## Prerequisites (Linux Mint / Ubuntu x86_64)
+## Expected Workspace Layout
 
-### 1. System Packages
-```bash
-sudo apt update
-sudo apt install -y \
-    git python3 python3-venv python3-pil python3-numpy \
-    clang lld p7zip-full dmg2img hfsprogs libplist-utils zstd curl \
-    sshpass libimobiledevice-utils usbmuxd pv openssl
+After completing Steps 1–4, your local folder will look like this (ignored directories are auto-created and never committed to Git):
+
+```text
+ios6-6plus/
+├── ios6-6plus.sh                  # Unified CLI & interactive menu
+├── boot/
+│   ├── keys.env.example           # Template (tracked in Git)
+│   ├── keys.env                   # YOU create this (5 hex decryption keys)
+│   └── IM4M.n56                   # Generated via ./ios6-6plus.sh fetch-im4m
+├── ipsw/                          # Created & populated by ./ios6-6plus.sh download-ipsw
+│   ├── iPhone5,1_6.1.4_10B350_Restore.ipsw
+│   ├── iPhone_5.5_10.2.1_14D27_Restore.ipsw
+│   ├── iPodtouch_10.2.1_14D27_Restore.ipsw
+│   └── iPhoneSE_10.2.1_14D27_Restore.ipsw
+├── repos/                         # Auto-cloned at pinned commits by ./ios6-6plus.sh setup
+│   ├── DoubleSix/
+│   ├── ios6-iphone5s/
+│   ├── n0ir/
+│   └── Skeuse/
+├── work/                          # Intermediate files, linked tools & Legacy-iOS-Kit
+└── out/                           # Final IMG4 bootchain, kernels & 3 GB rootfs_n56.dmg
 ```
-
-### 2. Boot / DFU / IMG4 Linux Binaries
-Ensure the following Linux x86_64 binaries are available on your `$PATH` or in `~/Desktop/surrealra1n/bin/` (automatically discovered and symlinked into `work/tools_bin/` by `./ios6-6plus.sh setup`):
-- `gaster`, `irecovery`, `img4`, `img4tool`, `iBoot64Patcher`, `hfsplus`, `ldid`, `KPlooshFinder`, `kerneldiff`
-
-### 3. Official Apple IPSWs
-Download these 4 official IPSW files into `ipsw/`:
-
-| Filename in `ipsw/` | Purpose |
-|---|---|
-| `iPhone5,1_6.1.4_10B350_Restore.ipsw` | Base iOS 6.1.4 userland RootFS (`048-2939-001.dmg`) |
-| `iPhone_5.5_10.2.1_14D27_Restore.ipsw` | Target `N56AP` `iBSS`, `iBEC`, `DeviceTree`, `kernelcache`, `RestoreRamDisk`, and whitelisted `N56AP` hardware firmware *(shared IPSW with `N66AP`; strict `N56AP`-only filtering enforced)* |
-| `iPodtouch_10.2.1_14D27_Restore.ipsw` | Reference Apple A8 (`n102ap`, `T7000`) kernel for 17-instruction ARM64 context cross-verification |
-| `iPhoneSE_10.2.1_14D27_Restore.ipsw` | Reference `14D27` (`n69`) kernel for cross-verification |
-
-### 4. Firmware Decryption Keys & SHSH / IM4M Ticket
-```bash
-cp boot/keys.env.example boot/keys.env
-```
-Edit `boot/keys.env` and populate all 5 hex keys (`N56_IBSS_IV`, `N56_IBSS_KEY`, `N56_IBEC_IV`, `N56_IBEC_KEY` for `iPhone7,1` `14D27`, and `IOS6_ROOTFS_KEY` for `iPhone5,1` `10B350`).
-
-Place a valid A8 (`CPID=0x7000`, `BDID=0x04`) `IM4M` manifest at `boot/IM4M.n56` (extractable from an A8 SHSH blob via `img4tool -e -s <blob.shsh> -m boot/IM4M.n56`).
 
 ---
 
-## Unified Installation & Boot Guide (`./ios6-6plus.sh`)
+## Step-by-Step Installation Guide (Zero to SpringBoard)
 
-All operations are consolidated into a single entrypoint: **`./ios6-6plus.sh`** (run without arguments for an interactive menu, or pass subcommands directly).
+> **Requirements:**
+> - **PC:** Native Linux x86_64 (Linux Mint 21/22 or Ubuntu 22.04/24.04 on `ext4`) with **>= 25 GB free disk space**.
+> - **Cable:** Direct **USB-A → Lightning** cable plugged into a motherboard USB port (avoid USB-C hubs/adapters; checkm8 DFU is much more reliable on USB-A).
+> - **Device:** iPhone 6 Plus (`iPhone7,1` / `N56AP`) with **Find My iPhone turned OFF** and your personal data backed up.
 
-### Step 1 — Environment Setup & Full Host Build (No Phone Connected Yet)
+---
+
+### Step 1 — Install Linux System Packages (Linux Mint / Ubuntu x86_64)
+
 ```bash
-# 1. Create .venv, clone the 4 pinned upstream reference repos, and link Linux tools
-./ios6-6plus.sh setup
-
-# 2. Extract N56AP components, build Bootchain + SSH Ramdisk + minimal/full Kernels
-#    (must pass 0-error disassembly & IMG4 round-trip audit) + compile 7 N56AP Mach-O binaries
-./ios6-6plus.sh build-boot
-
-# 3. Build the hybrid 3 GB HFSX RootFS image (out/rootfs_n56.dmg) and run the 8-point verifier
-./ios6-6plus.sh build-rootfs
-# (Optional offline mode without Cydia packages, OpenSSH still included):
-# ./ios6-6plus.sh build-rootfs --offline
+sudo apt update
+sudo apt install -y \
+    git python3 python3-venv python3-dev python3-pil python3-numpy \
+    clang lld p7zip-full dmg2img hfsprogs libplist-utils zstd curl \
+    sshpass libimobiledevice-utils libusbmuxd-tools usbmuxd pv openssl
 ```
-Verify everything is green before touching the device:
+
+---
+
+### Step 2 — Clone Repository & Setup Environment
+
+```bash
+git clone https://github.com/akhoa1410/ios6-6plus.git
+cd ios6-6plus
+./ios6-6plus.sh setup
+```
+
+What `./ios6-6plus.sh setup` does automatically:
+1. Creates `.venv` and installs all Python dependencies from `requirements.txt` (`pyimg4`, `capstone`, `lief`, `keystone-engine`, `pycryptodome`, `pylzss`, `Pillow`, `zstandard`).
+2. Clones the 4 upstream reference repositories into `repos/` at exact verified commits (`DoubleSix`, `ios6-iphone5s`, `n0ir`, `Skeuse`).
+3. Searches for all required Linux x86_64 DFU/IMG4/iBoot/Mach-O binaries (`gaster`, `irecovery`, `img4`, `img4tool`, `iBoot64Patcher`, `hfsplus`, `ldid`, `KPlooshFinder`, `kerneldiff`, `tsschecker`).
+   - If any binary is missing from your `$PATH` or `~/Legacy-iOS-Kit/bin/linux/x86_64`, **`setup` automatically shallow-clones [`LukeZGD/Legacy-iOS-Kit`](https://github.com/LukeZGD/Legacy-iOS-Kit) into `work/Legacy-iOS-Kit`** and symlinks every prebuilt Linux x86_64 binary into `work/tools_bin/` — zero manual compilation required.
+
+<details>
+<summary>Optional: Manual tool sources (if you prefer compiling DFU/IMG4 tools from source)</summary>
+
+| Binary | Upstream Source |
+|---|---|
+| `gaster` | `https://github.com/0x7ff/gaster` |
+| `irecovery` | `https://github.com/libimobiledevice/libirecovery` |
+| `img4` | `https://github.com/xerub/img4lib` |
+| `img4tool` | `https://github.com/tihmstar/img4tool` |
+| `iBoot64Patcher` | `https://github.com/LukeZGD/iBoot64Patcher` *(must be v2 supporting iOS 10 `iBoot-3406`)* |
+| `ldid` | `https://github.com/ProcursusTeam/ldid` |
+| `KPlooshFinder` | `https://github.com/plooshi/KPlooshFinder` |
+| `hfsplus` / `kerneldiff` / `tsschecker` | Prebuilt in `https://github.com/LukeZGD/Legacy-iOS-Kit` (`bin/linux/x86_64/`) |
+
+</details>
+
+---
+
+### Step 3 — Download All 4 Official Apple IPSWs into `ipsw/`
+
+Four official Apple IPSW files (~7.7 GB total) are required inside `ipsw/`:
+
+| Filename in `ipsw/` | Size | Purpose |
+|---|---|---|
+| `iPhone5,1_6.1.4_10B350_Restore.ipsw` | 990 MiB | Base iOS 6.1.4 userland RootFS (`048-2939-001.dmg`) |
+| `iPhone_5.5_10.2.1_14D27_Restore.ipsw` | 2.50 GiB | Target `N56AP` `iBSS`, `iBEC`, `DeviceTree`, `kernelcache`, `RestoreRamDisk`, and whitelisted `N56AP` hardware firmware *(shared IPSW with `N66AP`; strict `N56AP`-only filtering enforced)* |
+| `iPodtouch_10.2.1_14D27_Restore.ipsw` | 2.06 GiB | Reference Apple A8 (`n102ap`, `T7000`) kernel for 17-instruction ARM64 context cross-verification |
+| `iPhoneSE_10.2.1_14D27_Restore.ipsw` | 2.19 GiB | Reference `14D27` (`n69`) kernel for cross-verification |
+
+#### Option A — Recommended: 1-Command Automatic Download & SHA256 Verification
+
+```bash
+./ios6-6plus.sh download-ipsw
+```
+
+This creates `ipsw/`, downloads all 4 official IPSWs directly from Apple's CDN with resume support (`curl -fL -C -`), skips already-verified files, and validates exact byte sizes + SHA256 checksums.
+
+#### Option B — Manual Copy-Paste `curl` Commands (Downloads Directly into `ipsw/`)
+
+If you prefer running `curl` manually (or downloading on another machine and copying into `ios6-6plus/ipsw/`):
+
+```bash
+mkdir -p ipsw
+
+# 1. iPhone 5 — iOS 6.1.4 (10B350)
+curl -fL -C - --retry 3 -o ipsw/iPhone5,1_6.1.4_10B350_Restore.ipsw \
+  "https://secure-appldnld.apple.com/iOS6.1/091-3403.20130502.Xerz1/iPhone5,1_6.1.4_10B350_Restore.ipsw"
+
+# 2. iPhone 6 Plus (N56AP) — iOS 10.2.1 (14D27)
+curl -fL -C - --retry 3 -o ipsw/iPhone_5.5_10.2.1_14D27_Restore.ipsw \
+  "http://appldnld.apple.com/ios10.2.1/031-96800-20170112-6151CD56-D81D-11E6-A447-F501D55B5B9D/iPhone_5.5_10.2.1_14D27_Restore.ipsw"
+
+# 3. iPod touch 6G (A8 T7000 reference) — iOS 10.2.1 (14D27)
+curl -fL -C - --retry 3 -o ipsw/iPodtouch_10.2.1_14D27_Restore.ipsw \
+  "http://appldnld.apple.com/ios10.2.1/031-96702-20170112-61539B5E-D81D-11E6-A2F4-EA01D55B5B9D/iPodtouch_10.2.1_14D27_Restore.ipsw"
+
+# 4. iPhone SE (14D27 reference) — iOS 10.2.1 (14D27)
+curl -fL -C - --retry 3 -o ipsw/iPhoneSE_10.2.1_14D27_Restore.ipsw \
+  "http://appldnld.apple.com/ios10.2.1/031-96769-20170112-61558B4E-D81D-11E6-9610-F301D55B5B9D/iPhoneSE_10.2.1_14D27_Restore.ipsw"
+```
+
+Verify all 4 downloaded IPSWs against their official SHA256 checksums:
+
+```bash
+sha256sum -c <<'EOF'
+02f6073dbef688185f721455b795efd9501babd2976c8d2def70fdd9abadf20e  ipsw/iPhone5,1_6.1.4_10B350_Restore.ipsw
+060cdb4aa7d3d7ade0c9da2edec695b339b9ec903a9815d6356556bf948bf208  ipsw/iPhone_5.5_10.2.1_14D27_Restore.ipsw
+dd72f555d6524d2b7aad04b47834e4d6027fb27100830baa1cf13241e5da4324  ipsw/iPodtouch_10.2.1_14D27_Restore.ipsw
+59903e0e126d05b695fbe730a7c61a17dac9d9cf0139817d943a32f6bd9f9a0e  ipsw/iPhoneSE_10.2.1_14D27_Restore.ipsw
+EOF
+```
+
+---
+
+### Step 4 — Configure `boot/keys.env` and `boot/IM4M.n56`
+
+#### 4A. Create `boot/keys.env` (5 Firmware Decryption Keys)
+
+```bash
+cp boot/keys.env.example boot/keys.env
+nano boot/keys.env
+```
+
+Replace the 5 placeholders in `boot/keys.env` with the publicly documented hex keys from [The Apple Wiki — Firmware Keys](https://theapplewiki.com/wiki/Firmware_Keys):
+1. **`N56_IBSS_IV`** (32 hex chars) & **`N56_IBSS_KEY`** (64 hex chars):
+   - Page: **iPhone 6 Plus (`iPhone7,1`) → iOS 10.2.1 (`14D27`) → `iBSS.n56.RELEASE.im4p`**
+2. **`N56_IBEC_IV`** (32 hex chars) & **`N56_IBEC_KEY`** (64 hex chars):
+   - Page: **iPhone 6 Plus (`iPhone7,1`) → iOS 10.2.1 (`14D27`) → `iBEC.n56.RELEASE.im4p`**
+3. **`IOS6_ROOTFS_KEY`** (72 hex chars):
+   - Page: **iPhone 5 (`iPhone5,1`) → iOS 6.1.4 (`10B350`) → Root Filesystem (`048-2939-001.dmg`)**
+
+*(Note: `boot/keys.env` is listed in `.gitignore` and must never be committed.)*
+
+#### 4B. Generate `boot/IM4M.n56` (Signed `N56AP` Ticket: `CPID 0x7000`, `BDID 0x04`)
+
+Because iOS 12.5.x is signed by Apple for the iPhone 6 Plus (`iPhone7,1`), you can automatically fetch a valid `N56AP` SHSH2 blob and convert it to `boot/IM4M.n56` in **one command**:
+
+```bash
+./ios6-6plus.sh fetch-im4m
+```
+
+Or if you already have a saved `.shsh2` blob for your `iPhone7,1`, import it directly:
+
+```bash
+./ios6-6plus.sh fetch-im4m /path/to/your_iPhone7,1.shsh2
+```
+
+*(What it verifies: `pyimg4.IM4M` confirms `chip_id == 0x7000` and `board_id == 0x04` before writing `boot/IM4M.n56`.)*
+
+#### 4C. Pre-Build Sanity Check
+
+Verify that `.venv`, `boot/keys.env`, `boot/IM4M.n56`, all 4 `repos/`, all 4 `ipsw/` files, and all 10 tools in `work/tools_bin/` show `[OK]`:
+
 ```bash
 ./ios6-6plus.sh status
 ```
 
 ---
 
-### Step 2 — Flash iOS 6.1.4 to NAND (Erases the Device)
+### Step 5 — Build Bootchain, SSH Ramdisk, Audited Kernels & RootFS
 
-> **WARNING:** Disable **Find My iPhone** and back up your data before proceeding. Flashing completely erases internal storage.
+*(No iPhone connection needed yet — everything builds locally on Linux.)*
 
-Open **3 terminal tabs** side by side:
-- **Tab 1:** Main commands (`./ios6-6plus.sh`)
+#### 5A. Build Bootchain, SSH Ramdisk, `minimal`/`full` Kernels & 7 N56AP Binaries (~2–4 min, no `sudo`)
+
+```bash
+./ios6-6plus.sh build-boot
+```
+
+This runs:
+1. `scripts/01_extract_n56.py` — Strictly extracts `N56AP` components from `ipsw/` (blocks any `n66`/`n66m` hardware files).
+2. `scripts/02_build_bootchain_n56.py` — Decrypts, patches, and packs `iBSS.n56.img4`, `iBEC.n56.ramdisk.img4`, `iBEC.n56.ios6.img4` (LwVM), `iBEC.n56.ios6_gpt.img4` (Clean GPT), and `DeviceTree.n56ap.img4` (`camera-panorama=1`).
+3. `scripts/03_build_ramdisk_n56.sh` — Builds the Apple A8 `N56AP` SSH Ramdisk (`out/boot/ramdisk.n56.img4`).
+4. `scripts/04a_diff_a8_kernels.py`, `04_patch_kernel_n56.py`, and `05_audit_kernel_n56.py` — Patches both `minimal` (38 patches) and `full` (46 patches) XNU 10.2.1 kernels and enforces **0 errors** across every branch, `ADRP+ADD/LDR` pair, and IMG4 round-trip.
+5. `scripts/_build_n56_bins.py` — Cross-compiles all 7 `N56AP`-specific Mach-O binaries (`SkeuseFullScreen.dylib` v2, `SkeuseN56Enhancements.dylib`, `SkeuseTorchFix.dylib`, `libA5sLockbot.dylib`, `libA5sInstall.dylib`, `a5s_wifi_link`, `skeuse_tlsd`).
+
+#### 5B. Build the Hybrid 3 GB HFSX RootFS (`out/rootfs_n56.dmg`, ~5–8 min, requires `sudo`)
+
+```bash
+./ios6-6plus.sh build-rootfs
+```
+
+- Automatically downloads & installs Cydia `1.1.30`, Cydia Substrate `0.9.6301`, OpenSSH `6.7p1`, and core utilities into the image, then runs the 8-point independent verifier (`scripts/07_verify_rootfs.py`) which must report **`100% PASS (0 errors)`**.
+- Pass `--offline` (`./ios6-6plus.sh build-rootfs --offline`) if building without internet (OpenSSH is still pre-installed).
+
+Confirm all 9 artifacts in `out/` are green before flashing:
+
+```bash
+./ios6-6plus.sh status
+```
+
+---
+
+### Step 6 — Flash iOS 6.1.4 to iPhone 6 Plus NAND (Erases Device)
+
+> **WARNING:** Flashing completely formats internal NAND and erases all data on the iPhone 6 Plus. Turn OFF **Find My iPhone** first.
+
+Open **3 Terminal tabs** side by side:
+- **Tab 1:** Main toolkit commands (`cd ~/ios6-6plus`)
 - **Tab 2:** USB multiplexer (`usbmuxd --no-preflight`)
 - **Tab 3:** USB SSH tunnel (`iproxy 2222 22`)
 
-1. **Enter DFU Mode on iPhone 6 Plus:**
-   - Connect via USB-A → Lightning cable.
-   - Hold **Power + Home for 10 seconds** (screen turns black around 7–8 s).
-   - At 10 s, **release Power** while continuing to **hold Home for 10 more seconds**.
-   - The screen must remain completely black.
+#### 6.1 — Enter DFU Mode on iPhone 6 Plus
+1. Plug the iPhone 6 Plus directly into a **USB-A** port.
+2. Hold **Power + Home for 10 seconds** (the screen turns black at ~7–8 s).
+3. At 10 s, **release Power** while continuing to **hold Home for 10 more seconds**.
+4. Release Home. The screen must remain **completely black**.
 
-2. **Tab 1 — Boot the SSH Ramdisk:**
-   ```bash
-   ./ios6-6plus.sh ramdisk
-   ```
-   Wait ~15–25 s until the iPhone screen displays `[SSHRD] Listening on TCP port 22`.
+#### 6.2 — Tab 1: Boot the SSH Ramdisk in RAM
+```bash
+./ios6-6plus.sh ramdisk
+```
+Wait ~15–25 seconds until the iPhone screen displays:
+```text
+[SSHRD] Listening on TCP port 22
+```
 
-3. **Tab 2 — Start `usbmuxd` with `--no-preflight` (leave running):**
-   ```bash
-   sudo systemctl stop usbmuxd 2>/dev/null || true
-   sudo pkill -9 -x usbmuxd 2>/dev/null || true
-   sudo rm -f /var/run/usbmuxd /var/run/usbmuxd.pid
-   sudo /usr/sbin/usbmuxd -f -v --no-preflight
-   ```
+#### 6.3 — Tab 2: Start `usbmuxd --no-preflight` (Leave Running)
+```bash
+sudo systemctl stop usbmuxd 2>/dev/null || true
+sudo pkill -9 -x usbmuxd 2>/dev/null || true
+sudo rm -f /var/run/usbmuxd /var/run/usbmuxd.pid
+sudo /usr/sbin/usbmuxd -f -v --no-preflight
+```
 
-4. **Tab 3 — Forward USB port 22 to `localhost:2222` (leave running):**
-   ```bash
-   iproxy 2222 22
-   ```
+#### 6.4 — Tab 3: Start USB Port Forwarding (Leave Running)
+```bash
+iproxy 2222 22
+```
 
-5. **Tab 1 — Flash `out/rootfs_n56.dmg` to NAND:**
-   ```bash
-   ./ios6-6plus.sh flash
-   ```
-   Confirm the device check (`N56AP` / `iPhone7,1`) and type **`FLASH-N56AP`** when prompted.
+#### 6.5 — Tab 1: Flash `out/rootfs_n56.dmg` to Internal NAND
+```bash
+./ios6-6plus.sh flash
+```
+Verify the pre-flight check confirms `hw.model = N56AP`, `hw.machine = iPhone7,1`, and `rd=md0`, then type **`FLASH-N56AP`** when prompted.
 
-   - **If the device is coming from iOS 12 (APFS):**
-     * **Pass 1** detects the GPT `EFI PART` header, backs up your original GPT to `work/flash_n56/`, performs a write-safety trial, writes a **Clean GPT** (`disk0s2` = 3200 MiB `SkeuSE_Root`, `disk0s1` = `Data`), verifies read-back, and automatically reboots the device.
-     * Re-enter **DFU** → run `./ios6-6plus.sh ramdisk` (leave Tabs 2 & 3 running) → run `./ios6-6plus.sh flash` again (**Pass 2**).
-     * **Pass 2** streams `out/rootfs_n56.dmg` over USB SSH (~4–6 min), repacks into an Apple-native `newfs_hfs` HFSX volume on internal NAND, seeds `/private/var`, writes `/private/etc/fstab`, verifies all 5 vital system files, unmounts cleanly, and runs `fsck_hfs -n` to confirm both partitions are OK.
-   - **If the device is already on iOS 10 LwVM (`disk0s1s1`/`disk0s1s2`):** Flashes directly in a single pass.
+- **If your iPhone 6 Plus is coming from iOS 12 (APFS — most devices):**
+  * **Pass 1 (~15 s):** Detects GPT (`EFI PART` at byte 4096), backs up your original GPT to `work/flash_n56/`, performs a non-destructive write-safety check, writes a **Clean GPT** (`disk0s2` = 3200 MiB `SkeuSE_Root`, `disk0s1` = `Data`), verifies read-back, and **automatically reboots** the phone.
+  * **Re-enter DFU** → in Tab 1 run `./ios6-6plus.sh ramdisk` *(keep Tabs 2 & 3 running)* → run `./ios6-6plus.sh flash` again (**Pass 2**).
+  * **Pass 2 (~6–8 min):** Streams `out/rootfs_n56.dmg` over USB SSH, repacks it on internal NAND into an Apple-native 4 KB-sector `newfs_hfs` HFSX volume, seeds `/private/var`, writes `/private/etc/fstab`, verifies all 5 vital system files, unmounts cleanly, and runs `fsck_hfs -n` to confirm both partitions are `OK`.
+- **If your iPhone 6 Plus is already on iOS 10 LwVM (`disk0s1s1`/`disk0s1s2`):** Flashes directly in a single pass.
 
 ---
 
-### Step 3 — Tethered Boot into iOS 6.1.4
+### Step 7 — Daily Tethered Boot (After Every Power-Off)
 
-Because the bootchain uses checkm8 (`gaster`), booting is **tethered** after every full power-off:
+Because checkm8 (`gaster`) runs from DFU, **booting is tethered** whenever the phone shuts down or restarts. You only need **1 terminal tab** (Tabs 2 & 3 are NOT required just to boot):
 
-1. Put the iPhone 6 Plus into **DFU mode**.
-2. Run in **Tab 1**:
+1. Put the iPhone 6 Plus into **DFU Mode** (hold Power + Home 10 s → release Power, hold Home 10 s).
+2. Run:
    ```bash
-   # Full profile (recommended — all 46 kernel patches: GPU, Wi-Fi, Touch Sleep/Wake, Camera ISP):
+   cd ~/ios6-6plus
    ./ios6-6plus.sh boot
-
-   # Minimal profile (38 kernel patches — rescue / first-boot bring-up without Wi-Fi/Camera):
-   ./ios6-6plus.sh boot-minimal
    ```
+   - **`./ios6-6plus.sh boot`** *(recommended)*: Boots the **FULL** profile (all 46 kernel patches: GPU, Wi-Fi, Bluetooth, Touch Sleep/Wake, Front & Rear Cameras + Flash, M8).
+   - **`./ios6-6plus.sh boot-minimal`**: Boots the **MINIMAL** profile (38 kernel patches — rescue / first-boot bring-up without Wi-Fi/Camera).
 
-The script automatically selects `iBEC.n56.ios6_gpt.img4` (Clean GPT `rd=disk0s2`) or `iBEC.n56.ios6.img4` (LwVM `rd=disk0s1s1`) based on `work/flash_n56/active_layout`.
+The booter automatically selects `iBEC.n56.ios6_gpt.img4` (Clean GPT `rd=disk0s2`) or `iBEC.n56.ios6.img4` (LwVM `rd=disk0s1s1`) from `work/flash_n56/active_layout`. Wait ~30–60 seconds (white verbose boot text → Apple logo → iOS 6.1.4 Lock Screen).
 
 ---
 
-## Live Maintenance, UI Updates & Debugging
+## Post-Install Maintenance, SSH, 5.5" UI Updates & Logs
+
+### SSH into Live iOS 6.1.4
+Default root password is **`alpine`** (change it with `passwd` after first login):
+
+- **Over USB** *(requires Tab 2 `usbmuxd --no-preflight` and Tab 3 `iproxy 2222 22`)*:
+  ```bash
+  ssh -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -p 2222 root@localhost
+  ```
+- **Over Wi-Fi** *(find the IP in iOS 6 Settings → Wi-Fi → blue `(i)` icon)*:
+  ```bash
+  ssh -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa root@<IPHONE_WIFI_IP>
+  ```
+
+### Built-in Maintenance Subcommands
 
 ```bash
-# Collect dmesg, syslog, daemon logs, ps aux, launchctl list, hardware IORegistry,
-# and the 10 latest crash logs into logs/boot_<timestamp>/
-./ios6-6plus.sh logs
-
 # Hot-deploy updated 5.5" SkeuseFullScreen.dylib v2 over live USB SSH + Respring (~3 s)
 ./ios6-6plus.sh ui-fix
 
@@ -183,7 +371,25 @@ The script automatically selects `iBEC.n56.ios6_gpt.img4` (Clean GPT `rd=disk0s2
 
 # Deploy UI tweak + regenerate PEM OpenSSH host keys from SSH Ramdisk (auto-runs fsck_hfs -fy)
 ./ios6-6plus.sh ui-fix --ramdisk
+
+# Collect dmesg, syslog, daemon logs, ps aux, launchctl list, hardware IORegistry,
+# and the 10 latest crash logs into logs/boot_<timestamp>/
+./ios6-6plus.sh logs
 ```
+
+### Restoring Normal `usbmuxd` When You Are Done
+When finished with flashing/USB SSH, press `Ctrl + C` in Tab 3 (`iproxy`) and Tab 2 (`usbmuxd`), then restore the system service:
+```bash
+sudo systemctl start usbmuxd
+```
+
+---
+
+## Restoring Back to Stock iOS 12.5.8
+
+Because checkm8 is tethered and your SecureROM/baseband are never permanently modified, you can return to stock signed **iOS 12.5.8** at any time:
+1. Put the iPhone 6 Plus into **DFU Mode**.
+2. Restore using **`idevicerestore -e -l`** on Linux (or Finder / iTunes on macOS / Windows).
 
 ---
 
@@ -191,9 +397,10 @@ The script automatically selects `iBEC.n56.ios6_gpt.img4` (Clean GPT `rd=disk0s2
 
 - **`apple_mfi_fastcharge` USB conflict on Linux:** Run `sudo modprobe -r apple_mfi_fastcharge` before running `gaster` or `irecovery`.
 - **`iproxy` disconnects immediately (`Connection reset by peer`):**
-  1. Ensure `usbmuxd` is running with `--no-preflight` (Tab 2) and restart `iproxy 2222 22` (Tab 3) after rebooting between Ramdisk and iOS 6.
-  2. If `sshd` host keys were generated without `-m PEM` (OpenSSH 6.7p1 rejects newer OpenSSH key format), boot SSH Ramdisk and run `./ios6-6plus.sh ui-fix --ramdisk` to install PEM keys and `/var/empty`.
+  1. Ensure `usbmuxd` is running with `--no-preflight` (Tab 2) and restart `iproxy 2222 22` (Tab 3) after switching between Ramdisk and live iOS 6.
+  2. OpenSSH 6.7p1 rejects newer OpenSSH private key format — if host keys were generated without `-m PEM`, boot SSH Ramdisk and run `./ios6-6plus.sh ui-fix --ramdisk` to install PEM host keys and `/var/empty`.
 - **`mount_hfs: Invalid argument` on Ramdisk after a hard reboot:** Hard-resetting out of iOS 6 leaves non-journaled HFS+ marked dirty. `./ios6-6plus.sh ui-fix --ramdisk` automatically runs `/sbin/fsck_hfs -fy` before mounting.
+- **Why Pass 2 repacks RootFS on internal NAND:** Linux `mkfs.hfsplus` writes 512-byte-sector HFS+ headers, whereas Apple's A8 NAND exposes 4096-byte logical blocks (`Invalid B-tree node size` in Apple `fsck_hfs`). `08_flash_n56.sh` solves this automatically by tar-repacking onto an Apple-native `newfs_hfs -s -v System` volume on-device and verifying clean `fsck_hfs -n`.
 - **5.5" UI tweaks & per-app sizing:** `SkeuseFullScreen.dylib` v2 swizzles `-[UIScreen bounds]`, `-[UIScreen _applicationFrameForInterfaceOrientation:]` (preventing modal sheets like Settings Wi-Fi password from shrinking the window), `-[UIApplication _setIsClassic:]`, and `SBApplication` launch splash scaling. Fixed 4" apps (`Calculator`, `MobileNotes`, `Compass`, `Weather`) automatically scale to fill `360x640pt @3x`.
 
 ---
@@ -203,7 +410,7 @@ The script automatically selects `iBEC.n56.ios6_gpt.img4` (Clean GPT `rd=disk0s2
 ```text
 ios6-6plus/
 ├── ios6-6plus.sh                     # Unified CLI & interactive menu
-├── README.md                         # Full technical & installation guide
+├── README.md                         # Full technical & step-by-step installation guide
 ├── PROJECT_STATE.md                  # Build state, verification logs & artifact SHA256s
 ├── requirements.txt                  # Python .venv dependencies
 ├── boot/keys.env.example             # Decryption key template (never commit boot/keys.env)
@@ -237,10 +444,10 @@ This port builds directly upon the foundational research and open-source work of
 - **[DoubleSix](https://github.com/Edqsws/DoubleSix)** (calvinkNT & Edqsws Linux port) — Apple A8 (`T7000`) PowerVR GX6450 graphics stack, `IMX237` Athena camera plugin, FFmpeg H.264 decoder, and modal/splash/keyboard/app layout tweaks.
 - **[n0ir](https://github.com/Dani-error/n0ir)** (Dani-error) — Apple A8 (`n102ap`) kernel & firmware reference, Darwin SDK headers, and no-SEP tooling.
 - **[ios6-iphone5s](https://github.com/RosemGuy/ios6-iphone5s)** (RosemGuy) — Native Linux workflow, `cache_4k_5s.py` 4 KB page-size restoration, `libA5sLockbot`, `libA5sInstall`, and `a5s_wifi_link`.
+- **[Legacy-iOS-Kit](https://github.com/LukeZGD/Legacy-iOS-Kit)** (LukeZGD) — Prebuilt Linux x86_64 DFU/IMG4/iBoot/TSS binaries and `sshtars`.
 
 ---
 
 ## License
 
 Licensed under the **GNU General Public License v2.0 or later** (`GPL-2.0-or-later`). See [LICENSE](LICENSE) for full details.
-

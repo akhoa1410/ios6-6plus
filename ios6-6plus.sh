@@ -5,18 +5,20 @@
 # Native Linux x86_64.
 #
 # Usage:
-#   ./ios6-6plus.sh                   # Interactive menu
-#   ./ios6-6plus.sh status            # Check IPSWs, keys, repos, bootchain, RootFS
-#   ./ios6-6plus.sh setup             # Create .venv, clone 4 pinned repos & link tools
-#   ./ios6-6plus.sh build-boot        # Extract IPSWs + Bootchain + Ramdisk + Kernels (0-err audit) + N56 binaries
-#   ./ios6-6plus.sh build-rootfs      # Build out/rootfs_n56.dmg (requires sudo; pass --offline if no internet)
-#   ./ios6-6plus.sh ramdisk           # Boot SSH Ramdisk in RAM (DFU)
-#   ./ios6-6plus.sh flash             # Flash out/rootfs_n56.dmg to NAND via SSH Ramdisk
-#   ./ios6-6plus.sh boot              # Tethered boot iOS 6.1.4 FULL profile (default)
-#   ./ios6-6plus.sh boot-minimal      # Tethered boot iOS 6.1.4 MINIMAL profile (rescue/bring-up)
-#   ./ios6-6plus.sh ui-fix            # Deploy 5.5" UI v2 + OpenSSH PEM keys (pass --ramdisk or --host IP)
-#   ./ios6-6plus.sh logs              # Collect dmesg, syslog, processes, IOReg & 10 latest crash logs
-#   ./ios6-6plus.sh usb-help          # Show Tab 2 (usbmuxd) & Tab 3 (iproxy) helper commands
+#   ./ios6-6plus.sh                    # Interactive menu
+#   ./ios6-6plus.sh status             # Check IPSWs, keys, IM4M, repos, tools, outputs
+#   ./ios6-6plus.sh setup              # Create .venv, clone 4 pinned repos & link Linux tools
+#   ./ios6-6plus.sh download-ipsw      # Download all 4 official Apple IPSWs into ipsw/ & verify SHA256
+#   ./ios6-6plus.sh fetch-im4m [file]  # Fetch N56AP SHSH2 via tsschecker (or import .shsh2) -> boot/IM4M.n56
+#   ./ios6-6plus.sh build-boot         # Extract IPSWs + Bootchain + Ramdisk + Kernels (0-err) + N56 bins
+#   ./ios6-6plus.sh build-rootfs       # Build out/rootfs_n56.dmg (requires sudo; pass --offline if no net)
+#   ./ios6-6plus.sh ramdisk            # Boot SSH Ramdisk in RAM (DFU)
+#   ./ios6-6plus.sh flash              # Flash out/rootfs_n56.dmg to NAND via SSH Ramdisk
+#   ./ios6-6plus.sh boot               # Tethered boot iOS 6.1.4 FULL profile (default)
+#   ./ios6-6plus.sh boot-minimal       # Tethered boot iOS 6.1.4 MINIMAL profile (rescue/bring-up)
+#   ./ios6-6plus.sh ui-fix             # Deploy 5.5" UI v2 + OpenSSH PEM keys (--ramdisk or --host IP)
+#   ./ios6-6plus.sh logs               # Collect dmesg, syslog, processes, IOReg & 10 latest crash logs
+#   ./ios6-6plus.sh usb-help           # Show Tab 2 (usbmuxd) & Tab 3 (iproxy) helper commands
 # ==============================================================================
 set -euo pipefail
 
@@ -28,23 +30,53 @@ ok()   { printf '  \033[1;32m[OK]\033[0m %s\n' "$*"; }
 warn() { printf '  \033[1;33m[!!]\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m[ERROR] %s\033[0m\n' "$*" >&2; exit 1; }
 
+# Official Apple CDN IPSWs (filename | bytes | sha256 | official Apple URL)
+IPSW_SPECS=(
+    "iPhone5,1_6.1.4_10B350_Restore.ipsw|1037550400|02f6073dbef688185f721455b795efd9501babd2976c8d2def70fdd9abadf20e|https://secure-appldnld.apple.com/iOS6.1/091-3403.20130502.Xerz1/iPhone5,1_6.1.4_10B350_Restore.ipsw"
+    "iPhone_5.5_10.2.1_14D27_Restore.ipsw|2683716466|060cdb4aa7d3d7ade0c9da2edec695b339b9ec903a9815d6356556bf948bf208|http://appldnld.apple.com/ios10.2.1/031-96800-20170112-6151CD56-D81D-11E6-A447-F501D55B5B9D/iPhone_5.5_10.2.1_14D27_Restore.ipsw"
+    "iPodtouch_10.2.1_14D27_Restore.ipsw|2206939384|dd72f555d6524d2b7aad04b47834e4d6027fb27100830baa1cf13241e5da4324|http://appldnld.apple.com/ios10.2.1/031-96702-20170112-61539B5E-D81D-11E6-A2F4-EA01D55B5B9D/iPodtouch_10.2.1_14D27_Restore.ipsw"
+    "iPhoneSE_10.2.1_14D27_Restore.ipsw|2355627938|59903e0e126d05b695fbe730a7c61a17dac9d9cf0139817d943a32f6bd9f9a0e|http://appldnld.apple.com/ios10.2.1/031-96769-20170112-61558B4E-D81D-11E6-9610-F301D55B5B9D/iPhoneSE_10.2.1_14D27_Restore.ipsw"
+)
+
 cmd_status() {
     say "Project Status — iOS 6.1.4 -> iPhone 6 Plus (iPhone7,1 / N56AP)"
-    [ -x "$PY" ] && ok "Python venv: $PY" || warn "Missing .venv (run ./ios6-6plus.sh setup)"
-    [ -f "$ROOT/boot/keys.env" ] && ok "boot/keys.env present" || warn "Missing boot/keys.env (copy from boot/keys.env.example)"
-    [ -f "$ROOT/boot/IM4M.n56" ] && ok "boot/IM4M.n56 present" || warn "Missing boot/IM4M.n56"
+    [ -x "$PY" ] && ok "Python venv: $PY" || warn "Missing .venv (run: ./ios6-6plus.sh setup)"
+    [ -f "$ROOT/boot/keys.env" ] && ok "boot/keys.env present" || warn "Missing boot/keys.env (copy boot/keys.env.example -> boot/keys.env)"
+    [ -f "$ROOT/boot/IM4M.n56" ] && ok "boot/IM4M.n56 present" || warn "Missing boot/IM4M.n56 (run: ./ios6-6plus.sh fetch-im4m)"
 
     echo ""
     echo "--- Reference Repositories (repos/) ---"
     for r in DoubleSix ios6-iphone5s n0ir Skeuse; do
-        [ -d "$ROOT/repos/$r" ] && ok "repos/$r" || warn "Missing repos/$r (run ./ios6-6plus.sh setup)"
+        [ -d "$ROOT/repos/$r" ] && ok "repos/$r" || warn "Missing repos/$r (run: ./ios6-6plus.sh setup)"
     done
 
     echo ""
-    echo "--- Official IPSWs (ipsw/) ---"
-    for p in iPhone5,1_6.1.4_10B350_Restore.ipsw iPhone_5.5_10.2.1_14D27_Restore.ipsw iPodtouch_10.2.1_14D27_Restore.ipsw iPhoneSE_10.2.1_14D27_Restore.ipsw; do
-        [ -f "$ROOT/ipsw/$p" ] && ok "ipsw/$p" || warn "Missing ipsw/$p"
+    echo "--- Official Apple IPSWs (ipsw/) ---"
+    for spec in "${IPSW_SPECS[@]}"; do
+        IFS='|' read -r fname fsize fsha furl <<< "$spec"
+        if [ -f "$ROOT/ipsw/$fname" ]; then
+            local actual_size
+            actual_size="$(stat -c %s "$ROOT/ipsw/$fname")"
+            if [ "$actual_size" = "$fsize" ]; then
+                ok "ipsw/$fname ($(du -h "$ROOT/ipsw/$fname" | cut -f1))"
+            else
+                warn "Incomplete ipsw/$fname ($actual_size / $fsize bytes — run: ./ios6-6plus.sh download-ipsw)"
+            fi
+        else
+            warn "Missing ipsw/$fname (run: ./ios6-6plus.sh download-ipsw)"
+        fi
     done
+
+    echo ""
+    echo "--- Linked Linux Tools (work/tools_bin/) ---"
+    local missing_tools=0
+    for t in gaster irecovery img4 img4tool iBoot64Patcher hfsplus ldid KPlooshFinder kerneldiff vfdecrypt; do
+        if [ ! -x "$ROOT/work/tools_bin/$t" ]; then
+            warn "Missing tool link: work/tools_bin/$t"
+            missing_tools=$((missing_tools + 1))
+        fi
+    done
+    [ "$missing_tools" -eq 0 ] && ok "All 10 DFU / IMG4 / iBoot / Mach-O tools linked in work/tools_bin/"
 
     echo ""
     echo "--- Built Artifacts (out/) ---"
@@ -94,16 +126,141 @@ cmd_setup() {
     clone_pin Skeuse        https://github.com/KiwiOnGit/Skeuse.git          fbdb7b05c14fc7733c6c135f9e9e2b95611178b2
 
     say "3. Checking and linking Linux native tools (work/tools_bin/)"
-    bash "$ROOT/scripts/00_setup_missing_tools.sh"
+    if ! bash "$ROOT/scripts/00_setup_missing_tools.sh"; then
+        if [ ! -d "$ROOT/work/Legacy-iOS-Kit/bin/linux/x86_64" ]; then
+            say "Cloning Legacy-iOS-Kit (--depth 1) for prebuilt Linux x86_64 DFU/IMG4 binaries"
+            mkdir -p "$ROOT/work"
+            git clone --depth 1 https://github.com/LukeZGD/Legacy-iOS-Kit.git "$ROOT/work/Legacy-iOS-Kit"
+            bash "$ROOT/scripts/00_setup_missing_tools.sh"
+        else
+            die "Some required system tools are still missing. Install the apt packages listed above and re-run ./ios6-6plus.sh setup."
+        fi
+    fi
 
     if [ ! -f "$ROOT/boot/keys.env" ]; then
-        warn "Copy boot/keys.env.example -> boot/keys.env and fill in all 5 hex keys before building."
+        warn "Next: cp boot/keys.env.example boot/keys.env  (and fill in all 5 hex keys)"
     fi
+    if [ ! -f "$ROOT/boot/IM4M.n56" ]; then
+        warn "Next: ./ios6-6plus.sh fetch-im4m  (generates boot/IM4M.n56 for N56AP)"
+    fi
+    warn "Next: ./ios6-6plus.sh download-ipsw  (downloads & verifies all 4 official Apple IPSWs into ipsw/)"
+}
+
+cmd_download_ipsw() {
+    command -v curl >/dev/null 2>&1 || die "curl is required. Install: sudo apt install curl"
+    mkdir -p "$ROOT/ipsw"
+    say "Downloading & verifying the 4 official Apple IPSWs into $ROOT/ipsw/ (~7.7 GB total)"
+    echo "    (Resumable downloads via curl -C -; already-verified files are skipped automatically.)"
+
+    local idx=0
+    local total="${#IPSW_SPECS[@]}"
+    for spec in "${IPSW_SPECS[@]}"; do
+        idx=$((idx + 1))
+        IFS='|' read -r fname fsize fsha furl <<< "$spec"
+        local dst="$ROOT/ipsw/$fname"
+        echo ""
+        echo "[$idx/$total] $fname ($((fsize / 1048576)) MiB)"
+
+        if [ -f "$dst" ]; then
+            local cur_size
+            cur_size="$(stat -c %s "$dst")"
+            if [ "$cur_size" = "$fsize" ]; then
+                echo "  [*] File exists with expected size ($fsize B) — verifying SHA256..."
+                if echo "${fsha}  ${dst}" | sha256sum -c --status; then
+                    ok "Verified existing ipsw/$fname (SHA256 OK)"
+                    continue
+                else
+                    warn "Checksum mismatch on existing $fname — re-downloading..."
+                    rm -f "$dst"
+                fi
+            else
+                echo "  [*] Resuming partial download ($cur_size / $fsize bytes)..."
+            fi
+        fi
+
+        curl -fL -C - --retry 3 --retry-delay 5 --progress-bar -o "$dst" "$furl"
+
+        local got_size
+        got_size="$(stat -c %s "$dst")"
+        [ "$got_size" = "$fsize" ] || die "$fname size mismatch: got $got_size, expected $fsize bytes."
+
+        echo "  [*] Verifying SHA256..."
+        if echo "${fsha}  ${dst}" | sha256sum -c --status; then
+            ok "Verified ipsw/$fname (SHA256: ${fsha:0:16}...)"
+        else
+            die "SHA256 mismatch on $fname! Delete $dst and re-run ./ios6-6plus.sh download-ipsw."
+        fi
+    done
+
+    say "All 4 official Apple IPSWs are verified in $ROOT/ipsw/"
+}
+
+cmd_fetch_im4m() {
+    [ -x "$PY" ] || die "Missing .venv. Run ./ios6-6plus.sh setup first."
+    mkdir -p "$ROOT/boot"
+    local dst="$ROOT/boot/IM4M.n56"
+    local src_shsh="${1:-}"
+    local tmp_dir=""
+
+    if [ -n "$src_shsh" ]; then
+        [ -f "$src_shsh" ] || die "SHSH/IM4M file not found: $src_shsh"
+        say "Importing N56AP IM4M ticket from $src_shsh -> boot/IM4M.n56"
+    else
+        local tsschecker_bin=""
+        for cand in \
+            "$ROOT/work/tools_bin/tsschecker" \
+            "$ROOT/work/Legacy-iOS-Kit/bin/linux/x86_64/tsschecker" \
+            "$HOME/Legacy-iOS-Kit/bin/linux/x86_64/tsschecker"; do
+            if [ -x "$cand" ]; then
+                tsschecker_bin="$cand"
+                break
+            fi
+        done
+        if [ -z "$tsschecker_bin" ] && command -v tsschecker >/dev/null 2>&1; then
+            tsschecker_bin="$(command -v tsschecker)"
+        fi
+        if [ -z "$tsschecker_bin" ]; then
+            die "tsschecker not found. Run ./ios6-6plus.sh setup (clones Legacy-iOS-Kit) or pass an existing iPhone7,1 .shsh2: ./ios6-6plus.sh fetch-im4m /path/to/blob.shsh2"
+        fi
+
+        say "Fetching signed iOS 12.5.x SHSH2 blob for iPhone 6 Plus (iPhone7,1 / n56ap) via tsschecker"
+        tmp_dir="$(mktemp -d "${ROOT}/work/im4m_fetch.XXXXXX")"
+        trap 'rm -rf "${tmp_dir:-}"' RETURN
+        "$tsschecker_bin" -d iPhone7,1 -B n56ap -l -s --save-path "$tmp_dir"
+        src_shsh="$(find "$tmp_dir" -maxdepth 1 -type f -name '*.shsh*' | head -n 1)"
+        [ -n "$src_shsh" ] || die "tsschecker did not save an .shsh2 file."
+    fi
+
+    "$PY" - "$src_shsh" "$dst" <<'PY'
+import pathlib, plistlib, sys, pyimg4
+
+src = pathlib.Path(sys.argv[1])
+dst = pathlib.Path(sys.argv[2])
+raw = src.read_bytes()
+if raw.lstrip()[:1] in (b"<", b"b"):
+    pl = plistlib.loads(raw)
+    if "ApImg4Ticket" not in pl:
+        raise SystemExit("ERROR: SHSH plist does not contain ApImg4Ticket.")
+    raw = bytes(pl["ApImg4Ticket"])
+
+im4m = pyimg4.IM4M(raw)
+if im4m.chip_id != 0x7000 or im4m.board_id != 0x04:
+    raise SystemExit(
+        f"ERROR: IM4M is NOT for iPhone 6 Plus (N56AP)! "
+        f"Got chip_id={im4m.chip_id:#06x} board_id={im4m.board_id:#04x} (expected 0x7000 / 0x04)."
+    )
+dst.write_bytes(raw)
+print(
+    f"  [OK] Saved verified N56AP IM4M -> {dst} "
+    f"({len(raw)} B, chip_id={im4m.chip_id:#06x}, board_id={im4m.board_id:#04x}, ecid={im4m.ecid:#x})"
+)
+PY
 }
 
 cmd_build_boot() {
     [ -x "$PY" ] || die "Missing .venv. Run ./ios6-6plus.sh setup first."
-    [ -f "$ROOT/boot/keys.env" ] || die "Missing boot/keys.env."
+    [ -f "$ROOT/boot/keys.env" ] || die "Missing boot/keys.env. Copy boot/keys.env.example -> boot/keys.env and fill in all 5 hex keys."
+    [ -f "$ROOT/boot/IM4M.n56" ] || die "Missing boot/IM4M.n56. Run ./ios6-6plus.sh fetch-im4m first."
 
     say "[1/5] Extracting N56AP components & reference kernels from IPSWs"
     "$PY" "$ROOT/scripts/01_extract_n56.py"
@@ -160,6 +317,8 @@ cmd_usbmux_help() {
 
   Tab 3 (iproxy):
     iproxy 2222 22
+
+  (Only needed during Flash, live USB SSH, ui-fix, or logs — NOT needed for daily boot!)
 ------------------------------------------------------------------
 EOF
 }
@@ -172,37 +331,42 @@ menu() {
   iOS 6.1.4 -> iPhone 6 Plus (iPhone7,1 / N56AP — A8 4KB no-SEP)
 ======================================================================
   1) Check project status (status)
-  2) Setup .venv, clone reference repos & link tools (setup)
-  3) Build Bootchain + SSH Ramdisk + minimal/full Kernels (build-boot)
-  4) Build RootFS out/rootfs_n56.dmg (sudo, with Cydia + OpenSSH)
-  5) Boot SSH Ramdisk (DFU)
-  6) Flash iOS 6.1.4 to NAND via SSH Ramdisk (ERASES DEVICE!)
-  7) Tethered Boot iOS 6.1.4 — FULL profile (default)
-  8) Tethered Boot iOS 6.1.4 — MINIMAL profile (rescue / debug)
-  9) Deploy 5.5" UI v2 + OpenSSH PEM keys (ui-fix)
- 10) Collect debug logs & 10 latest crash logs (logs)
- 11) Show Tab 2 (usbmuxd) & Tab 3 (iproxy) commands
+  2) Setup .venv, clone 4 pinned repos & link Linux tools (setup)
+  3) Download & verify all 4 official Apple IPSWs -> ipsw/ (download-ipsw)
+  4) Fetch/generate N56AP IM4M ticket -> boot/IM4M.n56 (fetch-im4m)
+  5) Build Bootchain + SSH Ramdisk + minimal/full Kernels (build-boot)
+  6) Build RootFS out/rootfs_n56.dmg (sudo, with Cydia + OpenSSH)
+  7) Boot SSH Ramdisk in RAM (DFU)
+  8) Flash iOS 6.1.4 to NAND via SSH Ramdisk (ERASES DEVICE!)
+  9) Tethered Boot iOS 6.1.4 — FULL profile (default)
+ 10) Tethered Boot iOS 6.1.4 — MINIMAL profile (rescue / debug)
+ 11) Deploy 5.5" UI v2 + OpenSSH PEM keys (ui-fix)
+ 12) Collect debug logs & 10 latest crash logs (logs)
+ 13) Show Tab 2 (usbmuxd) & Tab 3 (iproxy) commands
   0) Exit
 ======================================================================
 EOF
-        read -r -p "Select [0-11]: " choice
+        read -r -p "Select [0-13]: " choice
         case "$choice" in
             1)  cmd_status ;;
             2)  cmd_setup ;;
-            3)  cmd_build_boot ;;
-            4)  cmd_build_rootfs ;;
-            5)  bash "$ROOT/scripts/03_boot_ramdisk_test.sh" ;;
-            6)  bash "$ROOT/scripts/08_flash_n56.sh" ;;
-            7)  bash "$ROOT/scripts/09_boot_ios6_n56.sh" full ;;
-            8)  bash "$ROOT/scripts/09_boot_ios6_n56.sh" minimal ;;
-            9)  read -r -p "Live iOS 6 (Enter) or SSH Ramdisk (type r)? " m
+            3)  cmd_download_ipsw ;;
+            4)  read -r -p "Path to existing iPhone7,1 .shsh2 (or Enter to fetch automatically): " sp
+                cmd_fetch_im4m "$sp" ;;
+            5)  cmd_build_boot ;;
+            6)  cmd_build_rootfs ;;
+            7)  bash "$ROOT/scripts/03_boot_ramdisk_test.sh" ;;
+            8)  bash "$ROOT/scripts/08_flash_n56.sh" ;;
+            9)  bash "$ROOT/scripts/09_boot_ios6_n56.sh" full ;;
+            10) bash "$ROOT/scripts/09_boot_ios6_n56.sh" minimal ;;
+            11) read -r -p "Live iOS 6 (Enter) or SSH Ramdisk (type r)? " m
                 if [ "$m" = "r" ]; then
                     bash "$ROOT/scripts/11_deploy_ui_fix_n56.sh" --ramdisk
                 else
                     bash "$ROOT/scripts/11_deploy_ui_fix_n56.sh"
                 fi ;;
-            10) bash "$ROOT/scripts/10_collect_debug_logs.sh" ;;
-            11) cmd_usbmux_help ;;
+            12) bash "$ROOT/scripts/10_collect_debug_logs.sh" ;;
+            13) cmd_usbmux_help ;;
             0)  exit 0 ;;
             *)  echo "Invalid selection." ;;
         esac
@@ -213,6 +377,8 @@ case "${1:-}" in
     "")            menu ;;
     status)        cmd_status ;;
     setup)         cmd_setup ;;
+    download-ipsw) cmd_download_ipsw ;;
+    fetch-im4m)    shift; cmd_fetch_im4m "${1:-}" ;;
     build-boot)    cmd_build_boot ;;
     build-rootfs)  shift; cmd_build_rootfs "$@" ;;
     ramdisk)       shift; bash "$ROOT/scripts/03_boot_ramdisk_test.sh" "$@" ;;
@@ -222,6 +388,6 @@ case "${1:-}" in
     ui-fix)        shift; bash "$ROOT/scripts/11_deploy_ui_fix_n56.sh" "$@" ;;
     logs)          shift; bash "$ROOT/scripts/10_collect_debug_logs.sh" "$@" ;;
     usb-help)      cmd_usbmux_help ;;
-    -h|--help)     sed -n '2,20p' "$0" ;;
+    -h|--help)     sed -n '2,22p' "$0" ;;
     *)             die "Unknown command: $1 (see ./ios6-6plus.sh --help)" ;;
 esac

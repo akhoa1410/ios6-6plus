@@ -115,6 +115,7 @@ def resolve_im4m() -> Path:
     dst_im4m = ROOT_DIR / "boot" / "IM4M.n56"
     candidates = [
         dst_im4m,
+        *sorted((ROOT_DIR / "boot").glob("*.shsh*")),
         SURREAL_DIR / "iPhone7,1-im4m",
         ROOT_DIR / "work" / "sshrd_cache" / "IM4M8",
     ]

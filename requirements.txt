@@ -3,3 +3,6 @@ capstone
 lief
 keystone-engine
 pycryptodome
+pylzss
+Pillow
+zstandard
