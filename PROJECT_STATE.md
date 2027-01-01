@@ -1,7 +1,7 @@
 # PROJECT_STATE — iOS 6.1.4 on iPhone 6 Plus (`iPhone7,1` / `N56AP`)
 
 ## Current Status: COMPLETE & VERIFIED ON REAL HARDWARE (Public Release Ready)
-Last updated: 2027-01-02 01:00 (+07:00)
+Last updated: 2027-01-02 01:05 (+07:00)
 
 ---
 
@@ -22,7 +22,7 @@ Last updated: 2027-01-02 01:00 (+07:00)
 - **Phase 4 (Flash, Tethered Boot & Live Hardware Verification — PASS):**
   * Flashed to a physical **iPhone 6 Plus (`N56AP`, 16 GB)** via Clean GPT (`disk0s2` = 3.2 GB Apple-native `newfs_hfs` System, `disk0s1` = 12.6 GB Data, `fsck_hfs -n` OK).
   * Booted `minimal` and `full` profiles cleanly to iOS 6.1.4 SpringBoard: Touch (incl. sleep/wake), Wi-Fi (`BCM4345 Barbera`), Bluetooth (`BCM4345B0 Barbera`), Front & Rear Cameras (`IMX237`/`IMX190` Athena ISP), GPU PowerVR GX6450, Cydia, and OpenSSH all verified working.
-  * Upgraded `SkeuseFullScreen.dylib` to **v2** (`57,856 B`, `360x640pt @3x` modal `_applicationFrameForInterfaceOrientation:` fix, launch splash scaling, `@3x` keyboard & app layouts, `@3x` artwork/Photos hooks, and SpringBoard `LBGetApplicationDocumentUsageInformation` instant app-uninstall fix) and deployed via `scripts/11_deploy_ui_fix_n56.sh --ramdisk` alongside PEM OpenSSH host keys.
+  * Upgraded `SkeuseFullScreen.dylib` to **v2** (`58,192 B` after `ldid -S`, `360x640pt @3x` modal `_applicationFrameForInterfaceOrientation:` fix, launch splash scaling, `@3x` keyboard & app layouts, `@3x` artwork/Photos hooks, and SpringBoard `LBGetApplicationDocumentUsageInformation` instant app-uninstall fix — verified instant delete popup on real hardware) and deployed via `scripts/11_deploy_ui_fix_n56.sh --ramdisk` alongside PEM OpenSSH host keys.
 - **Packaging & Public GitHub Release — COMPLETE:**
   * Unified all setup, build, flash, boot, UI hotfix, and debugging workflows into `./ios6-6plus.sh` (including automated 4-IPSW downloader `download-ipsw`, automatic `N56AP` IM4M generator `fetch-im4m`, and automatic `Legacy-iOS-Kit` Linux x86_64 tool discovery).
   * Integrated **Native AppSync v2** directly into `installd` (`work/n56_bins/libA5sInstall.dylib`, interposing `MISValidateSignature` & `MISValidateSignatureAndCopyInfo` for both signed and unsigned/Veteris 32-bit IPAs) + virtual `net.angelxwind.appsyncunified (116.0)` Cydia shim in both `scripts/_rootfs_helper_n56.py` and `./ios6-6plus.sh install-appsync`.
@@ -43,4 +43,5 @@ Last updated: 2027-01-02 01:00 (+07:00)
 | `out/boot/ramdisk.n56.img4` | `100,669,168 B` | `8b996f27dbc698df86e101ca7753cccc4c20b7ef3bee97392dc8d395ff1a86c0` | Apple A8 `n56ap` SSH Ramdisk |
 | `out/boot/kernelcache.n56.minimal.img4` | `12,373,148 B` | `e80507fb6c8c1348f5118ef7e05e090fcf840b8b9bd7973e11303156524011eb` | Minimal iOS 6 kernel (`38` patches, `0 errors`) |
 | `out/boot/kernelcache.n56.full.img4` | `12,374,120 B` | `7ef4d3144271295efaf9806e047ebbafb47515ec7061a3bddd3f365ee741ec9e` | Full iOS 6 kernel (`46` patches, `0 errors`) |
-| `work/n56_bins/SkeuseFullScreen.dylib` | `53,680 B` | `9f5d8e8fffe16791d229d4e31938889a3f3e601429dbcdb6b5420f618c0e0de9` | 5.5" `360x640pt @3x` UI tweak v2 (modal/splash/keyboard/layout) |
+| `work/n56_bins/SkeuseFullScreen.dylib` | `58,192 B` | `0904eaf66517e3f7b7cac16d1b7ad609b485764bf219f484006bac29d66c7c58` | 5.5" `360x640pt @3x` UI tweak v2 + instant `X` app-uninstall fix |
+| `work/n56_bins/libA5sInstall.dylib` | `15,248 B` | `05b3ff8fea1debf57b7c8ebecec1a877690400889d9c3e5bbdbcea20d75f5bd6` | Native AppSync v2 (`installd`-only, signed & unsigned/Veteris IPAs) |

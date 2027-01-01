@@ -39,7 +39,7 @@ This toolkit is **hard-locked** to the **iPhone 6 Plus (`iPhone7,1` / `N56AP`)**
 | **SoC / GPU** | Apple A8 (`T7000`), PowerVR GX6450 (`AGXMetalA8` + `OpenGLE1`/`DoubleSixGL` + `skeuse_mtlcd`) |
 | **Hardware Page Size** | **True 4 KB** (`radar_20804515=0 -use_hwpagesize`, `page_shift = 12`). All 7 A9 16 KB kernel workarounds and `iomfb_pa` contiguous-surface hacks are excluded; all 11 sites in `dyld_shared_cache_armv7s` are restored to 4 KB (`cache_4k_5s.py`). |
 | **Security Model** | **Pure-Python No-SEP** (`AppleKeyStoreUserClient::externalMethod` stub + `IOAESAccelerator` 32-bit / UID `0x835` / `0xbb8` FairPlay key). No `seprmvr64` binary required. |
-| **Display & UI** | 5.5" `1080x1920` (`360x640pt @3x`), `CA_DISABLE_DETACHED=1`, custom `SkeuseFullScreen.dylib` v2 (360x640pt `@3x` modal/splash/keyboard/app layouts + `@3x` shared artwork & Photos index-sheet fixes). |
+| **Display & UI** | 5.5" `1080x1920` (`360x640pt @3x`), `CA_DISABLE_DETACHED=1`, custom `SkeuseFullScreen.dylib` v2 (360x640pt `@3x` modal/splash/keyboard/app layouts, `@3x` shared artwork & Photos index-sheet fixes, and instant `X` app-uninstall fix). |
 | **Host OS / Tooling** | Native Linux x86_64 (`ext4`, **>= 25 GB free disk space**): `clang`, `ld64.lld`, custom pure-Python 32-bit Mach-O linker (`scripts/_macho32_ld.py`), `ldid`, `pyimg4`, `capstone`, `lief`, `dmg2img`, `hfsprogs`, `7z`, `zstd`, `Pillow`, `gaster`, `irecovery`, `img4`. |
 
 ---
