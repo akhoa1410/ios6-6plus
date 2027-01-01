@@ -375,6 +375,12 @@ Default root password is **`alpine`** (change it with `passwd` after first login
 # Collect dmesg, syslog, daemon logs, ps aux, launchctl list, hardware IORegistry,
 # and the 10 latest crash logs into logs/boot_<timestamp>/
 ./ios6-6plus.sh logs
+
+# Rescue black screen / bootloop caused by incompatible Cydia tweaks (e.g. AppSync Unified)
+# from SSH Ramdisk WITHOUT reflashing or losing data:
+./ios6-6plus.sh rescue --fix          # Quarantines AppSync & cleans caches + fsck_hfs -fy
+./ios6-6plus.sh rescue --fix-all      # Quarantines ALL non-stock MobileSubstrate dylibs
+./ios6-6plus.sh rescue --inspect      # Read-only diagnosis (recent pkgs, dylibs, crash logs)
 ```
 
 ### Restoring Normal `usbmuxd` When You Are Done
@@ -395,6 +401,10 @@ Because checkm8 is tethered and your SecureROM/baseband are never permanently mo
 
 ## Troubleshooting
 
+- **Do NOT install AppSync / AppSync Unified from Cydia (black screen after reboot):**
+  * This port **already includes native `.ipa` installation support** via `/usr/lib/libA5sInstall.dylib` (injected into `installd`) plus kernel AMFI/codesign bypass (`amfi_get_out_of_my_way=1 cs_enforcement_disable=1`).
+  * Installing AppSync Unified from Cydia conflicts with `installd` / `SpringBoard` and causes a black screen on next boot.
+  * **15-second rescue without reflashing:** Boot SSH Ramdisk (`./ios6-6plus.sh ramdisk` + Tabs 2 & 3), run `./ios6-6plus.sh rescue --fix`, then re-enter DFU and `./ios6-6plus.sh boot`.
 - **`apple_mfi_fastcharge` USB conflict on Linux:** Run `sudo modprobe -r apple_mfi_fastcharge` before running `gaster` or `irecovery`.
 - **`iproxy` disconnects immediately (`Connection reset by peer`):**
   1. Ensure `usbmuxd` is running with `--no-preflight` (Tab 2) and restart `iproxy 2222 22` (Tab 3) after switching between Ramdisk and live iOS 6.
@@ -429,6 +439,7 @@ ios6-6plus/
     ├── 09_boot_ios6_n56.sh           # Tethered booter (minimal / full, auto LwVM / GPT)
     ├── 10_collect_debug_logs.sh      # One-command SSH debug & crash log collector
     ├── 11_deploy_ui_fix_n56.sh       # Live / Ramdisk deployer for 5.5" UI v2 & SSH PEM keys
+    ├── 12_rescue_cydia_n56.sh        # Non-destructive Cydia tweak / AppSync black-screen rescuer
     ├── _macho32_ld.py                # Pure-Python armv7s Mach-O 32-bit linker & SDK overlay
     ├── _build_n56_bins.py            # Native Linux cross-compiler for 7 N56AP Mach-O binaries
     ├── _ramdisk_helper_n56.py        # SSH Ramdisk Mach-O compatibility & libiconv helper
