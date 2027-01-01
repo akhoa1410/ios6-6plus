@@ -728,7 +728,7 @@ def build_a5s_lockbot(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
 
 
 def build_a5s_install(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
-    print("[5/7] Building libA5sInstall.dylib...")
+    print("[5/7] Building libA5sInstall.dylib (Native AppSync v2: signed + unsigned/Veteris IPAs)...")
     cert_der = tmp / "a5s_cert.der"
     run([
         "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
@@ -750,14 +750,100 @@ def build_a5s_install(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
         "install-name: /usr/lib/libmis.dylib\n"
         "exports:\n"
         "  - targets: [ armv7s-ios ]\n"
-        "    symbols: [ _MISValidateSignatureAndCopyInfo, _kMISValidationInfoEntitlements, "
-        "_kMISValidationInfoSignerCertificate, _kMISValidationInfoSigningID ]\n"
+        "    symbols: [ _MISValidateSignature, _MISValidateSignatureAndCopyInfo, "
+        "_kMISValidationInfoEntitlements, _kMISValidationInfoSignerCertificate, "
+        "_kMISValidationInfoSigningID ]\n"
         "...\n",
         encoding="utf-8",
     )
 
+    # Extend a5s_install.c to also interpose MISValidateSignature and allow unsigned/cracked
+    # 32-bit IPAs (e.g. from Veteris) safely inside installd only (never touches SpringBoard).
+    src_text = (A5S_DEV / "a5s_install.c").read_text(encoding="utf-8")
+    old_decl = "extern int MISValidateSignatureAndCopyInfo(CFStringRef path, CFDictionaryRef opts, CFDictionaryRef *info);"
+    new_decl = (
+        "extern int MISValidateSignature(CFStringRef path, CFDictionaryRef opts);\n"
+        "extern int MISValidateSignatureAndCopyInfo(CFStringRef path, CFDictionaryRef opts, CFDictionaryRef *info);"
+    )
+    assert old_decl in src_text, "a5s_install.c declaration changed"
+    src_text = src_text.replace(old_decl, new_decl, 1)
+
+    old_tail = """    int s = path ? read_signature(path, id, sizeof id, &ent) : 0;
+    say("%s: Apple's check says %#x; %s%s", p, r, s > 0 ? "installing with its own signature, id " : s < 0 ? "refused, App Store encryption is still on" : "refused, no 32-bit code signature (run ldid -S on it)", s > 0 ? id : "");
+    if (s <= 0) { if (ent) CFRelease(ent); return r; }
+    if (info) {
+        if (*info) CFRelease(*info);
+        CFMutableDictionaryRef d = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks), e = ent ? CFDictionaryCreateMutableCopy(NULL, 0, ent) : CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFStringRef i = CFStringCreateWithCString(NULL, id, kCFStringEncodingUTF8);
+        if (!CFDictionaryContainsKey(e, CFSTR("application-identifier"))) CFDictionarySetValue(e, CFSTR("application-identifier"), i);
+        CFDictionarySetValue(d, kMISValidationInfoEntitlements, e); CFDictionarySetValue(d, kMISValidationInfoSigningID, i); CFRelease(i); CFRelease(e);
+        CFDataRef c = CFDataCreate(NULL, a5s_cert, sizeof a5s_cert); CFDictionarySetValue(d, kMISValidationInfoSignerCertificate, c); CFRelease(c);   /* DER bytes on iOS 6 */
+        *info = d;
+    }
+    if (ent) CFRelease(ent);
+    return 0;
+}
+__attribute__((used, section("__DATA,__interpose"))) static const struct { const void *new_, *old; } swap[] = {{(void *)validate, (void *)MISValidateSignatureAndCopyInfo}};"""
+
+    new_tail = """    int s = path ? read_signature(path, id, sizeof id, &ent) : 0;
+    if (s < 0) {
+        say("%s: Apple's check says %#x; refused, App Store FairPlay encryption is still on", p, r);
+        if (ent) CFRelease(ent);
+        return r;
+    }
+    if (s == 0) {
+        /* Unsigned / cracked 32-bit IPA (e.g. Veteris): extract bundle ID from Info.plist if available */
+        if (path) {
+            char bp[1024];
+            if (CFStringGetFileSystemRepresentation(path, bp, sizeof bp)) {
+                CFURLRef u = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)bp, strlen(bp), true);
+                CFBundleRef b = u ? CFBundleCreate(NULL, u) : NULL;
+                CFStringRef bid = b ? CFBundleGetIdentifier(b) : NULL;
+                if (bid) CFStringGetCString(bid, id, sizeof id, kCFStringEncodingUTF8);
+                if (b) CFRelease(b);
+                if (u) CFRelease(u);
+            }
+        }
+        if (!id[0]) strncpy(id, "com.n56.appsync", sizeof id - 1);
+        say("%s: Apple's check says %#x; installing unsigned IPA via Native AppSync, id %s", p, r, id);
+    } else {
+        say("%s: Apple's check says %#x; installing with its own signature, id %s", p, r, id);
+    }
+    if (info) {
+        if (*info) CFRelease(*info);
+        CFMutableDictionaryRef d = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFMutableDictionaryRef e = ent ? CFDictionaryCreateMutableCopy(NULL, 0, ent) : CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFStringRef i = CFStringCreateWithCString(NULL, id, kCFStringEncodingUTF8);
+        if (!CFDictionaryContainsKey(e, CFSTR("application-identifier"))) CFDictionarySetValue(e, CFSTR("application-identifier"), i);
+        CFDictionarySetValue(d, kMISValidationInfoEntitlements, e);
+        CFDictionarySetValue(d, kMISValidationInfoSigningID, i);
+        CFDictionarySetValue(d, CFSTR("SignerIdentity"), CFSTR("Apple iPhone OS Application Signing"));
+        CFRelease(i);
+        CFRelease(e);
+        CFDataRef c = CFDataCreate(NULL, a5s_cert, sizeof a5s_cert);
+        CFDictionarySetValue(d, kMISValidationInfoSignerCertificate, c);
+        CFRelease(c);
+        *info = d;
+    }
+    if (ent) CFRelease(ent);
+    return 0;
+}
+static int validate_only(CFStringRef path, CFDictionaryRef opts) {
+    (void)path; (void)opts;
+    return 0;
+}
+__attribute__((used, section("__DATA,__interpose"))) static const struct { const void *new_, *old; } swap[] = {
+    {(void *)validate, (void *)MISValidateSignatureAndCopyInfo},
+    {(void *)validate_only, (void *)MISValidateSignature},
+};"""
+
+    assert old_tail in src_text, "a5s_install.c validate() body changed"
+    src_text = src_text.replace(old_tail, new_tail, 1)
+    src_n56 = tmp / "a5s_install_n56.c"
+    src_n56.write_text(src_text, encoding="utf-8")
+
     o = tmp / "a5s_install.o"
-    compile_arm32(A5S_DEV / "a5s_install.c", o, sdk_dir, compat_h, ["-I", str(tmp)])
+    compile_arm32(src_n56, o, sdk_dir, compat_h, ["-I", str(tmp)])
     out = OUT_DIR / "libA5sInstall.dylib"
     link_macho32(
         [o],

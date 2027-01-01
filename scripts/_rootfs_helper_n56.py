@@ -1006,7 +1006,40 @@ def layer5_usb_tls_ssh_and_fstab(dst: Path, owners: dict, host_ssh_pub: Path | N
                         cur.append(need)
                 env["DYLD_INSERT_LIBRARIES"] = ":".join(cur)
                 put_file(dst, owners, ld_rel, plistlib.dumps(d, fmt=plistlib.FMT_BINARY), mode=0o644)
-    print("  [OK] libA5sLockbot.dylib & libA5sInstall.dylib configured")
+    print("  [OK] libA5sLockbot.dylib & libA5sInstall.dylib (Native AppSync v2) configured")
+
+    # 5.1b Register virtual AppSync Unified shim in dpkg/status so Cydia packages
+    # (e.g. Veteris) satisfy Depends: net.angelxwind.appsyncunified without installing
+    # conflicting FrontBoard/SpringBoard dylibs.
+    dpkg_status = dst / "private/var/lib/dpkg/status"
+    if dpkg_status.is_file():
+        st_txt = dpkg_status.read_text(encoding="utf-8", errors="replace")
+        if "Package: net.angelxwind.appsyncunified" not in st_txt:
+            shim_stanza = (
+                "Package: net.angelxwind.appsyncunified\n"
+                "Status: install ok installed\n"
+                "Priority: optional\n"
+                "Section: Tweaks\n"
+                "Installed-Size: 16\n"
+                "Maintainer: N56AP Native AppSync <local@localhost>\n"
+                "Architecture: iphoneos-arm\n"
+                "Version: 116.0\n"
+                "Provides: appsync, net.angelxwind.appsyncunified\n"
+                "Replaces: appsync\n"
+                "Description: Native installd AppSync (libA5sInstall.dylib) built into N56AP iOS 6.1.4.\n"
+                " Satisfies Cydia dependencies (such as Veteris) without conflicting SpringBoard dylibs.\n"
+                "Name: AppSync Unified (N56AP Native)\n"
+            )
+            new_st = st_txt.rstrip() + "\n\n" + shim_stanza + "\n"
+            put_file(dst, owners, "private/var/lib/dpkg/status", new_st.encode("utf-8"), mode=0o644)
+            put_file(
+                dst,
+                owners,
+                "private/var/lib/dpkg/info/net.angelxwind.appsyncunified.list",
+                b"/.\n/usr/lib/libA5sInstall.dylib\n",
+                mode=0o644,
+            )
+            print("  [OK] Registered virtual net.angelxwind.appsyncunified (116.0) in dpkg/status")
 
     # 5.2 Modern TLS: skeuse_tlsd (arm64 BearSSL) + cacert.pem + TrustStore.sqlite3
     if (N56_BINS / "skeuse_tlsd").is_file():

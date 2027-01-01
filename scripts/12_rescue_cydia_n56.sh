@@ -8,14 +8,17 @@
 #   bash scripts/12_rescue_cydia_n56.sh --inspect       # SSH Ramdisk: read-only diagnosis + fsck_hfs -fy
 #   bash scripts/12_rescue_cydia_n56.sh --fix           # SSH Ramdisk: quarantine AppSync, clean dpkg/status safely
 #   bash scripts/12_rescue_cydia_n56.sh --fix-all       # SSH Ramdisk: --fix + quarantine ALL non-stock dylibs
-#   bash scripts/12_rescue_cydia_n56.sh --restore-dpkg  # Live iOS 6 (USB/Wi-Fi): restore /var/lib/dpkg/status
-#                                                       #   from status.bak_rescue (minus AppSync) in 2 seconds
+#   bash scripts/12_rescue_cydia_n56.sh --restore-dpkg  # Live iOS 6 / Ramdisk: restore dpkg/status from backup
+#   bash scripts/12_rescue_cydia_n56.sh --install-appsync
+#                                                       # Ramdisk / Live: deploy Native AppSync v2 (libA5sInstall.dylib)
+#                                                       #   + register virtual net.angelxwind.appsyncunified 116.0 for Veteris
 # ==============================================================================
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LAYOUT_FILE="${ROOT_DIR}/work/flash_n56/active_layout"
 SUBSTRATE_DEB="${ROOT_DIR}/work/debs_cache/mobilesubstrate_0.9.6301_iphoneos-arm.deb"
+A5S_INSTALL_DYLIB="${ROOT_DIR}/work/n56_bins/libA5sInstall.dylib"
 STOCK_INSTALLD="$(find "${ROOT_DIR}/work/rootfs_n56/ext_ios6" -maxdepth 4 -path '*/usr/libexec/installd' 2>/dev/null | head -n 1 || true)"
 
 SSH_HOST="localhost"
@@ -29,11 +32,12 @@ while [ $# -gt 0 ]; do
         --fix)               MODE="fix"; shift ;;
         --fix-all)           MODE="fix-all"; shift ;;
         --restore-dpkg)      MODE="restore-dpkg"; shift ;;
+        --install-appsync)   MODE="install-appsync"; shift ;;
         --restore-substrate) RESTORE_SUBSTRATE=1; shift ;;
         --host)              SSH_HOST="$2"; shift 2 ;;
         --port)              SSH_PORT="$2"; shift 2 ;;
         -h|--help)
-            sed -n '2,14p' "$0"
+            sed -n '2,16p' "$0"
             exit 0
             ;;
         *) echo "Invalid option: $1" >&2; exit 2 ;;
@@ -98,8 +102,60 @@ PY
     cat "${tmp_dir}/status.out" | rssh "/bin/cat > '${remote_dst}.new' && /bin/mv -f '${remote_dst}.new' '${remote_dst}' && /bin/chmod 644 '${remote_dst}'"
 }
 
+register_native_appsync_dpkg() {
+    # Pull remote status file, strip any conflicting appsync stanzas, append virtual
+    # net.angelxwind.appsyncunified (116.0) stanza, and push back safely.
+    local remote_status="$1"
+    local remote_info_dir="$2"
+    local tmp_dir
+    tmp_dir="$(mktemp -d)"
+    trap 'rm -rf "${tmp_dir:-}"' RETURN
+
+    rssh "/bin/cat '${remote_status}'" > "${tmp_dir}/status.in"
+    if [ ! -s "${tmp_dir}/status.in" ]; then
+        echo "[FAIL] ${remote_status} is empty or missing! Run --restore-dpkg first." >&2
+        return 1
+    fi
+
+    python3 - "${tmp_dir}/status.in" "${tmp_dir}/status.out" <<'PY'
+import pathlib, re, sys
+
+src = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+stanzas = [s.strip() for s in re.split(r"\n{2,}", src.strip()) if s.strip()]
+kept = []
+for st in stanzas:
+    m = re.search(r"^Package:\s*(.+)$", st, re.M)
+    pkg = m.group(1).strip().lower() if m else ""
+    if "appsync" in pkg:
+        continue
+    kept.append(st)
+
+shim = (
+    "Package: net.angelxwind.appsyncunified\n"
+    "Status: install ok installed\n"
+    "Priority: optional\n"
+    "Section: Tweaks\n"
+    "Installed-Size: 16\n"
+    "Maintainer: N56AP Native AppSync <local@localhost>\n"
+    "Architecture: iphoneos-arm\n"
+    "Version: 116.0\n"
+    "Provides: appsync, net.angelxwind.appsyncunified\n"
+    "Replaces: appsync\n"
+    "Description: Native installd AppSync (libA5sInstall.dylib) built into N56AP iOS 6.1.4.\n"
+    " Satisfies Cydia dependencies (such as Veteris) without conflicting SpringBoard dylibs.\n"
+    "Name: AppSync Unified (N56AP Native)"
+)
+kept.append(shim)
+pathlib.Path(sys.argv[2]).write_text("\n\n".join(kept) + "\n\n", encoding="utf-8")
+print(f"  [OK] Registered net.angelxwind.appsyncunified 116.0 (total packages: {len(kept)})")
+PY
+
+    cat "${tmp_dir}/status.out" | rssh "/bin/cat > '${remote_status}.new' && /bin/mv -f '${remote_status}.new' '${remote_status}' && /bin/chmod 644 '${remote_status}'"
+    printf '/.\n/usr/lib/libA5sInstall.dylib\n' | rssh "/bin/cat > '${remote_info_dir}/net.angelxwind.appsyncunified.list' && /bin/chmod 644 '${remote_info_dir}/net.angelxwind.appsyncunified.list'"
+}
+
 echo "=== [Rescue N56AP] Connecting via SSH to root@${SSH_HOST}:${SSH_PORT} ==="
-DEV_INFO="$(rssh '/usr/sbin/sysctl -n hw.model; /usr/sbin/sysctl -n kern.bootargs' 2>/dev/null || true)"
+DEV_INFO="$(rssh '/usr/sbin/sysctl -n hw.model; /usr/sbin/sysctl -n kern.bootargs' || true)"
 DEV_MODEL="$(echo "${DEV_INFO}" | sed -n '1p' | tr -d '\r')"
 BOOTARGS="$(echo "${DEV_INFO}" | sed -n '2p' | tr -d '\r')"
 echo "  [*] hw.model      = ${DEV_MODEL:-unknown}"
@@ -110,19 +166,6 @@ if ! grep -qiE '^N56(AP|DEV)?$' <<<"${DEV_MODEL}"; then
     exit 1
 fi
 
-if [ "${MODE}" = "restore-dpkg" ]; then
-    echo "=== [LIVE MODE] Restoring /var/lib/dpkg/status from status.bak_rescue (minus AppSync) ==="
-    filter_dpkg_status_host "/var/lib/dpkg/status.bak_rescue" "/var/lib/dpkg/status"
-    rssh "rm -f /var/lib/dpkg/info/*appsync* /var/tmp/skeuse_tweaks_loading.installd 2>/dev/null || true; sync"
-    echo "[OK] Cydia dpkg database restored! Re-open Cydia to verify Installed packages."
-    exit 0
-fi
-
-if ! grep -q 'rd=md0' <<<"${BOOTARGS}"; then
-    echo "[FAIL] Device is NOT booted into SSH Ramdisk (rd=md0 missing). Boot SSH Ramdisk first: ./ios6-6plus.sh ramdisk" >&2
-    exit 1
-fi
-
 LAYOUT="$(cat "${LAYOUT_FILE}" 2>/dev/null || echo gpt)"
 if [ "${LAYOUT}" = "gpt" ]; then
     SYS_B="/dev/disk0s2"; SYS_R="/dev/rdisk0s2"
@@ -130,6 +173,56 @@ if [ "${LAYOUT}" = "gpt" ]; then
 else
     SYS_B="/dev/disk0s1s1"; SYS_R="/dev/rdisk0s1s1"
     DATA_B="/dev/disk0s1s2"; DATA_R="/dev/rdisk0s1s2"
+fi
+
+if [ "${MODE}" = "restore-dpkg" ]; then
+    if grep -q 'rd=md0' <<<"${BOOTARGS}"; then
+        echo "=== [RAMDISK MODE] Mounting ${DATA_B} (/mnt2) & restoring /mnt2/lib/dpkg/status ==="
+        rssh "set -e; /sbin/umount /mnt2 2>/dev/null || true; /bin/mkdir -p /mnt2; /sbin/fsck_hfs -fy ${DATA_R} || true; /sbin/mount_hfs ${DATA_B} /mnt2"
+        filter_dpkg_status_host "/mnt2/lib/dpkg/status.bak_rescue" "/mnt2/lib/dpkg/status"
+        rssh "/bin/rm -f /mnt2/lib/dpkg/info/*appsync* /mnt2/tmp/skeuse_tweaks_loading.installd 2>/dev/null || true; /bin/sync; /sbin/umount /mnt2; /bin/sync"
+        echo "[OK] Cydia dpkg database restored cleanly on NAND! Enter DFU and run: ./ios6-6plus.sh boot"
+    else
+        echo "=== [LIVE MODE] Restoring /var/lib/dpkg/status from status.bak_rescue (minus AppSync) ==="
+        filter_dpkg_status_host "/var/lib/dpkg/status.bak_rescue" "/var/lib/dpkg/status"
+        rssh "rm -f /var/lib/dpkg/info/*appsync* /var/tmp/skeuse_tweaks_loading.installd 2>/dev/null || true; sync"
+        echo "[OK] Cydia dpkg database restored! Re-open Cydia to verify Installed packages."
+    fi
+    exit 0
+fi
+
+if [ "${MODE}" = "install-appsync" ]; then
+    [ -s "${A5S_INSTALL_DYLIB}" ] || { echo "[FAIL] Missing ${A5S_INSTALL_DYLIB}. Run: ./.venv/bin/python3 scripts/_build_n56_bins.py" >&2; exit 1; }
+    if grep -q 'rd=md0' <<<"${BOOTARGS}"; then
+        echo "=== [RAMDISK MODE] Installing Native AppSync v2 (libA5sInstall.dylib) + Veteris Cydia shim ==="
+        rssh "set -e; /sbin/umount /mnt2 2>/dev/null || true; /sbin/umount /mnt1 2>/dev/null || true; /bin/mkdir -p /mnt1 /mnt2; /sbin/fsck_hfs -fy ${SYS_R}; /sbin/fsck_hfs -fy ${DATA_R} || true; /sbin/mount_hfs ${SYS_B} /mnt1; /sbin/mount_hfs ${DATA_B} /mnt2"
+        echo "  [*] Deploying Native AppSync v2 -> /mnt1/usr/lib/libA5sInstall.dylib ($(stat -c %s "${A5S_INSTALL_DYLIB}") B)"
+        cat "${A5S_INSTALL_DYLIB}" | rssh "/bin/cat > /mnt1/usr/lib/libA5sInstall.dylib && /bin/chmod 755 /mnt1/usr/lib/libA5sInstall.dylib && /usr/sbin/chown 0:0 /mnt1/usr/lib/libA5sInstall.dylib"
+        rssh "/bin/rm -f /mnt1/Library/MobileSubstrate/DynamicLibraries/*[Aa][Pp][Pp][Ss][Yy][Nn][Cc]* /mnt2/tmp/skeuse_tweaks_loading.installd 2>/dev/null || true"
+        rssh "/bin/cp -f /mnt2/lib/dpkg/status /mnt2/lib/dpkg/status.bak_appsync 2>/dev/null || true"
+        register_native_appsync_dpkg "/mnt2/lib/dpkg/status" "/mnt2/lib/dpkg/info"
+        rssh "/bin/sync; /sbin/umount /mnt2; /sbin/umount /mnt1; /bin/sync"
+        echo ""
+        echo "=============================================================================="
+        echo " [OK] Native AppSync v2 installed + net.angelxwind.appsyncunified 116.0 registered!"
+        echo " Enter DFU and boot: ./ios6-6plus.sh boot"
+        echo " Then open Cydia -> install Veteris / Veteris Helper directly (no AppSync conflict!)."
+        echo "=============================================================================="
+    else
+        echo "=== [LIVE MODE] Installing Native AppSync v2 (libA5sInstall.dylib) + Veteris Cydia shim ==="
+        cat "${A5S_INSTALL_DYLIB}" | rssh "/bin/cat > /usr/lib/libA5sInstall.dylib.new && /bin/chmod 755 /usr/lib/libA5sInstall.dylib.new && /usr/sbin/chown 0:0 /usr/lib/libA5sInstall.dylib.new && /bin/mv -f /usr/lib/libA5sInstall.dylib.new /usr/lib/libA5sInstall.dylib"
+        rssh "/bin/rm -f /Library/MobileSubstrate/DynamicLibraries/*[Aa][Pp][Pp][Ss][Yy][Nn][Cc]* /var/tmp/skeuse_tweaks_loading.installd 2>/dev/null || true"
+        rssh "/bin/cp -f /var/lib/dpkg/status /var/lib/dpkg/status.bak_appsync 2>/dev/null || true"
+        register_native_appsync_dpkg "/var/lib/dpkg/status" "/var/lib/dpkg/info"
+        rssh "killall -9 installd 2>/dev/null || true; sync"
+        echo "[OK] Native AppSync v2 active! Re-open Cydia and install Veteris directly."
+    fi
+    exit 0
+fi
+
+if ! grep -q 'rd=md0' <<<"${BOOTARGS}"; then
+    echo "[FAIL] Device is NOT booted into SSH Ramdisk (rd=md0 missing). Boot SSH Ramdisk first: ./ios6-6plus.sh ramdisk" >&2
+    exit 1
 fi
 
 echo ""

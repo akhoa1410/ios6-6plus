@@ -17,6 +17,7 @@
 #   ./ios6-6plus.sh boot               # Tethered boot iOS 6.1.4 FULL profile (default)
 #   ./ios6-6plus.sh boot-minimal       # Tethered boot iOS 6.1.4 MINIMAL profile (rescue/bring-up)
 #   ./ios6-6plus.sh ui-fix             # Deploy 5.5" UI v2 + OpenSSH PEM keys (--ramdisk or --host IP)
+#   ./ios6-6plus.sh install-appsync    # Deploy Native AppSync v2 + Cydia shim for Veteris (Ramdisk/Live)
 #   ./ios6-6plus.sh rescue             # Diagnose/rescue Cydia black screen via SSH Ramdisk (--inspect/--fix)
 #   ./ios6-6plus.sh logs               # Collect dmesg, syslog, processes, IOReg & 10 latest crash logs
 #   ./ios6-6plus.sh usb-help           # Show Tab 2 (usbmuxd) & Tab 3 (iproxy) helper commands
@@ -342,13 +343,14 @@ menu() {
   9) Tethered Boot iOS 6.1.4 — FULL profile (default)
  10) Tethered Boot iOS 6.1.4 — MINIMAL profile (rescue / debug)
  11) Deploy 5.5" UI v2 + OpenSSH PEM keys (ui-fix)
- 12) Rescue Cydia black screen / AppSync conflict via Ramdisk (rescue)
- 13) Collect debug logs & 10 latest crash logs (logs)
- 14) Show Tab 2 (usbmuxd) & Tab 3 (iproxy) commands
+ 12) Install Native AppSync v2 + Veteris Cydia shim (install-appsync)
+ 13) Rescue Cydia black screen / AppSync conflict via Ramdisk (rescue)
+ 14) Collect debug logs & 10 latest crash logs (logs)
+ 15) Show Tab 2 (usbmuxd) & Tab 3 (iproxy) commands
   0) Exit
 ======================================================================
 EOF
-        read -r -p "Select [0-14]: " choice
+        read -r -p "Select [0-15]: " choice
         case "$choice" in
             1)  cmd_status ;;
             2)  cmd_setup ;;
@@ -367,14 +369,15 @@ EOF
                 else
                     bash "$ROOT/scripts/11_deploy_ui_fix_n56.sh"
                 fi ;;
-            12) read -r -p "Mode: [i]nspect, [f]ix AppSync (default), or [a]ll non-stock tweaks? " rm
+            12) bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --install-appsync ;;
+            13) read -r -p "Mode: [i]nspect, [f]ix AppSync (default), or [a]ll non-stock tweaks? " rm
                 case "$rm" in
                     i|I) bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --inspect ;;
                     a|A) bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --fix-all ;;
                     *)   bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --fix ;;
                 esac ;;
-            13) bash "$ROOT/scripts/10_collect_debug_logs.sh" ;;
-            14) cmd_usbmux_help ;;
+            14) bash "$ROOT/scripts/10_collect_debug_logs.sh" ;;
+            15) cmd_usbmux_help ;;
             0)  exit 0 ;;
             *)  echo "Invalid selection." ;;
         esac
@@ -382,21 +385,22 @@ EOF
 }
 
 case "${1:-}" in
-    "")            menu ;;
-    status)        cmd_status ;;
-    setup)         cmd_setup ;;
-    download-ipsw) cmd_download_ipsw ;;
-    fetch-im4m)    shift; cmd_fetch_im4m "${1:-}" ;;
-    build-boot)    cmd_build_boot ;;
-    build-rootfs)  shift; cmd_build_rootfs "$@" ;;
-    ramdisk)       shift; bash "$ROOT/scripts/03_boot_ramdisk_test.sh" "$@" ;;
-    flash)         shift; bash "$ROOT/scripts/08_flash_n56.sh" "$@" ;;
-    boot)          shift; bash "$ROOT/scripts/09_boot_ios6_n56.sh" full "$@" ;;
-    boot-minimal)  shift; bash "$ROOT/scripts/09_boot_ios6_n56.sh" minimal "$@" ;;
-    ui-fix)        shift; bash "$ROOT/scripts/11_deploy_ui_fix_n56.sh" "$@" ;;
-    rescue)        shift; bash "$ROOT/scripts/12_rescue_cydia_n56.sh" "$@" ;;
-    logs)          shift; bash "$ROOT/scripts/10_collect_debug_logs.sh" "$@" ;;
-    usb-help)      cmd_usbmux_help ;;
-    -h|--help)     sed -n '2,23p' "$0" ;;
+    "")               menu ;;
+    status)           cmd_status ;;
+    setup)            cmd_setup ;;
+    download-ipsw)    cmd_download_ipsw ;;
+    fetch-im4m)       shift; cmd_fetch_im4m "${1:-}" ;;
+    build-boot)       cmd_build_boot ;;
+    build-rootfs)     shift; cmd_build_rootfs "$@" ;;
+    ramdisk)          shift; bash "$ROOT/scripts/03_boot_ramdisk_test.sh" "$@" ;;
+    flash)            shift; bash "$ROOT/scripts/08_flash_n56.sh" "$@" ;;
+    boot)             shift; bash "$ROOT/scripts/09_boot_ios6_n56.sh" full "$@" ;;
+    boot-minimal)     shift; bash "$ROOT/scripts/09_boot_ios6_n56.sh" minimal "$@" ;;
+    ui-fix)           shift; bash "$ROOT/scripts/11_deploy_ui_fix_n56.sh" "$@" ;;
+    install-appsync)  shift; bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --install-appsync "$@" ;;
+    rescue)           shift; bash "$ROOT/scripts/12_rescue_cydia_n56.sh" "$@" ;;
+    logs)             shift; bash "$ROOT/scripts/10_collect_debug_logs.sh" "$@" ;;
+    usb-help)         cmd_usbmux_help ;;
+    -h|--help)        sed -n '2,24p' "$0" ;;
     *)             die "Unknown command: $1 (see ./ios6-6plus.sh --help)" ;;
 esac

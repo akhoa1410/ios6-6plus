@@ -57,7 +57,7 @@ This toolkit is **hard-locked** to the **iPhone 6 Plus (`iPhone7,1` / `N56AP`)**
 | **Video Playback & Recording** | Working | `H264H2.videodecoder` (FFmpeg NEON), `H264H2.videoencoder`, `skeuse_vtd` (`arm64` under `/usr/lib/dyld64`). |
 | **Motion Sensors (M8)** | Working | `coremotion-oscar2-iphone7.image`, `SmartIOFirmwareT7000.bin`, `doublesix_oscar`, `CoreLocation`/`CoreMotion`/`locationd` patched to `N56`. |
 | **Audio & Microphone** | Working | `CS42L67` / `CS35L19`, `Library/Audio/Tunings/N56`, `MediaToolbox/N56`, `VirtualAudio` patched to `N56` and ad-hoc re-signed. |
-| **Cydia, Substrate & Modern TLS** | Working | Cydia `1.1.30`, Cydia Substrate `0.9.6301`, `skeuse_tweaks.dylib`, `skeuse_tlsd` (`arm64` BearSSL), updated `TrustStore.sqlite3` & `cacert.pem`, `libA5sLockbot` & `libA5sInstall` (USB `.ipa` install). |
+| **Cydia, Substrate & Modern TLS** | Working | Cydia `1.1.30`, Cydia Substrate `0.9.6301`, `skeuse_tweaks.dylib`, `skeuse_tlsd` (`arm64` BearSSL), updated `TrustStore.sqlite3` & `cacert.pem`, `libA5sLockbot`, and **Native AppSync v2** (`libA5sInstall.dylib` + virtual `net.angelxwind.appsyncunified 116.0` shim for signed/unsigned IPAs & Veteris). |
 | **OpenSSH Root Access** | Working | Pre-configured `sshd` (`PermitRootLogin yes`, PEM host keys compatible with OpenSSH 6.7p1, root password `alpine` + optional host public key) enabled at boot for both USB (`iproxy`) and Wi-Fi. |
 | **Cellular / Passcode / SEP** | Unsupported | Inherent limitation of the no-SEP path on Apple A8 (no `turdus_merula`). |
 
@@ -376,6 +376,10 @@ Default root password is **`alpine`** (change it with `passwd` after first login
 # and the 10 latest crash logs into logs/boot_<timestamp>/
 ./ios6-6plus.sh logs
 
+# Deploy Native AppSync v2 (libA5sInstall.dylib) + virtual net.angelxwind.appsyncunified 116.0
+# shim onto an already-flashed device so Veteris installs cleanly without AppSync conflicts:
+./ios6-6plus.sh install-appsync
+
 # Rescue black screen / bootloop caused by incompatible Cydia tweaks (e.g. AppSync Unified)
 # from SSH Ramdisk WITHOUT reflashing or losing data:
 ./ios6-6plus.sh rescue --fix          # Quarantines AppSync & cleans caches + fsck_hfs -fy
@@ -402,9 +406,9 @@ Because checkm8 is tethered and your SecureROM/baseband are never permanently mo
 ## Troubleshooting
 
 - **Do NOT install AppSync / AppSync Unified from Cydia (black screen after reboot):**
-  * This port **already includes native `.ipa` installation support** via `/usr/lib/libA5sInstall.dylib` (injected into `installd`) plus kernel AMFI/codesign bypass (`amfi_get_out_of_my_way=1 cs_enforcement_disable=1`).
-  * Installing AppSync Unified from Cydia conflicts with `installd` / `SpringBoard` and causes a black screen on next boot.
-  * **15-second rescue without reflashing:** Boot SSH Ramdisk (`./ios6-6plus.sh ramdisk` + Tabs 2 & 3), run `./ios6-6plus.sh rescue --fix`, then re-enter DFU and `./ios6-6plus.sh boot`.
+  * This port **already integrates Native AppSync v2** directly into `installd` (`/usr/lib/libA5sInstall.dylib`, interposing `MISValidateSignature` & `MISValidateSignatureAndCopyInfo` for both signed and unsigned/Veteris 32-bit IPAs) plus registers a virtual `net.angelxwind.appsyncunified (116.0)` package in `dpkg/status` so Cydia packages like **Veteris** install cleanly without pulling conflicting SpringBoard/FrontBoard dylibs.
+  * If upgrading an older flash, boot SSH Ramdisk and run `./ios6-6plus.sh install-appsync`.
+  * **15-second rescue without reflashing** (if third-party AppSync Unified was installed by mistake): Boot SSH Ramdisk (`./ios6-6plus.sh ramdisk` + Tabs 2 & 3), run `./ios6-6plus.sh rescue --fix`, then re-enter DFU and `./ios6-6plus.sh boot`.
 - **`apple_mfi_fastcharge` USB conflict on Linux:** Run `sudo modprobe -r apple_mfi_fastcharge` before running `gaster` or `irecovery`.
 - **`iproxy` disconnects immediately (`Connection reset by peer`):**
   1. Ensure `usbmuxd` is running with `--no-preflight` (Tab 2) and restart `iproxy 2222 22` (Tab 3) after switching between Ramdisk and live iOS 6.
