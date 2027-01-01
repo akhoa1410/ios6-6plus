@@ -16,7 +16,7 @@
 #   ./ios6-6plus.sh flash              # Flash out/rootfs_n56.dmg to NAND via SSH Ramdisk
 #   ./ios6-6plus.sh boot               # Tethered boot iOS 6.1.4 FULL profile (default)
 #   ./ios6-6plus.sh boot-minimal       # Tethered boot iOS 6.1.4 MINIMAL profile (rescue/bring-up)
-#   ./ios6-6plus.sh ui-fix             # Deploy 5.5" UI v2 + OpenSSH PEM keys (--ramdisk or --host IP)
+#   ./ios6-6plus.sh ui-fix             # Deploy 5.5" UI v3 + N56AP Display + OpenSSH PEM (--ramdisk/--host)
 #   ./ios6-6plus.sh install-appsync    # Deploy Native AppSync v2 + Cydia shim for Veteris (Ramdisk/Live)
 #   ./ios6-6plus.sh fix-video          # Patch N56 AVCaptureSession.plist (disable H4ISP EIS/HDR) for video recording
 #   ./ios6-6plus.sh rescue             # Diagnose/rescue Cydia black screen via SSH Ramdisk (--inspect/--fix)

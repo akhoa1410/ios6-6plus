@@ -28,6 +28,7 @@ CPU_SUBTYPE_ARM_V7S = 11
 
 MH_EXECUTE = 2
 MH_DYLIB = 6
+MH_BUNDLE = 8
 
 MH_NOUNDEFS = 0x1
 MH_DYLDLINK = 0x4
@@ -360,6 +361,7 @@ def link_macho32(
     out_path: Path,
     *,
     is_dylib: bool,
+    is_bundle: bool = False,
     install_name: str = "",
     tbd_paths: Iterable[Path] = (),
     reexport_dylibs: Iterable[str] = (),
@@ -409,7 +411,8 @@ def link_macho32(
     ext_branch_syms: list[str] = []
     ext_branch_set: set[str] = set()
 
-    if not is_dylib:
+    is_shared = is_dylib or is_bundle
+    if not is_shared:
         # Executable CRT _start goi _main va _exit
         if "_main" not in global_defs:
             raise RuntimeError("Executable thieu ham _main!")
@@ -506,7 +509,7 @@ def link_macho32(
         return merged_map[key]
 
     # Neu la MH_EXECUTE: dat CRT `_start` (44 bytes = 11 lenh ARM32) o dau __TEXT,__text!
-    crt_start_exists = not is_dylib
+    crt_start_exists = not is_shared
     if crt_start_exists:
         m_text = get_merged("__TEXT", "__text", S_REGULAR | S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS, 2)
         # 11 ARM32 instructions (44 bytes):
@@ -619,7 +622,7 @@ def link_macho32(
 
     ncmds = 0
     sizeofcmds = 0
-    if not is_dylib:
+    if not is_shared:
         ncmds += 1
         sizeofcmds += 56  # __PAGEZERO
     ncmds += 1
@@ -630,12 +633,12 @@ def link_macho32(
     ncmds += 1
     sizeofcmds += 56  # __LINKEDIT
 
-    if is_dylib:
+    if is_dylib and not is_bundle:
         if not install_name:
             install_name = f"/usr/lib/{out_path.name}"
         ncmds += 1
         sizeofcmds += dylib_cmd_size(install_name)  # LC_ID_DYLIB
-    else:
+    elif not is_shared:
         ncmds += 1
         sizeofcmds += dylinker_cmd_size("/usr/lib/dyld")  # LC_LOAD_DYLINKER
         ncmds += 1
@@ -656,7 +659,7 @@ def link_macho32(
 
     # Danh du phong 64 bytes trong header padding de `ldid -S` them LC_CODE_SIGNATURE (16 bytes) thoai mai!
     header_end = 28 + sizeofcmds + 64
-    text_base_va = 0x0 if is_dylib else 0x4000
+    text_base_va = 0x0 if is_shared else 0x4000
 
     cur_fo = header_end
     for m in text_sects:
@@ -728,7 +731,7 @@ def link_macho32(
     # Segment index cho LC_DYLD_INFO_ONLY (0=__PAGEZERO neu EXE else __TEXT)
     seg_idx_map: dict[str, int] = {}
     cur_sidx = 0
-    if not is_dylib:
+    if not is_shared:
         seg_idx_map["__PAGEZERO"] = cur_sidx
         cur_sidx += 1
     seg_idx_map["__TEXT"] = cur_sidx
@@ -1113,7 +1116,7 @@ def link_macho32(
                 )
             )
 
-    if not is_dylib:
+    if not is_shared:
         pack_seg("__PAGEZERO", 0, 0x4000, 0, 0, 0, 0, [])
     pack_seg("__TEXT", text_base_va, text_vmsize, 0, text_filesize, 5, 5, text_sects)
     if data_sects:
@@ -1126,9 +1129,9 @@ def link_macho32(
         cmds.extend(struct.pack("<IIIIII", cmd_id, csz, 24, 2, curver, cver))
         cmds.extend(nb.ljust(csz - 24, b"\x00"))
 
-    if is_dylib:
+    if is_dylib and not is_bundle:
         pack_dylib_cmd(LC_ID_DYLIB, install_name, compat_ver, current_ver)
-    else:
+    elif not is_shared:
         dl_b = b"/usr/lib/dyld\x00"
         dl_sz = align_up(12 + len(dl_b), 4)
         cmds.extend(struct.pack("<III", LC_LOAD_DYLINKER, dl_sz, 12))
@@ -1181,7 +1184,7 @@ def link_macho32(
         mh_flags |= MH_NOUNDEFS | MH_TWOLEVEL
     else:
         mh_flags |= MH_TWOLEVEL
-    if is_dylib and not reexports:
+    if is_dylib and not is_bundle and not reexports:
         mh_flags |= MH_NO_REEXPORTED_DYLIBS
 
     out_img = bytearray(linkedit_fo + linkedit_filesize)
@@ -1192,7 +1195,7 @@ def link_macho32(
         MH_MAGIC,
         CPU_TYPE_ARM,
         cpusubtype,
-        MH_DYLIB if is_dylib else MH_EXECUTE,
+        MH_BUNDLE if is_bundle else (MH_DYLIB if is_dylib else MH_EXECUTE),
         ncmds,
         sizeofcmds,
         mh_flags,

@@ -935,7 +935,7 @@ def layer4_55inch_ui_and_n56_identity(ios6: Path, dst: Path, owners: dict) -> No
         print("  [OK] Camera iris artwork resampled -> 720x1280")
     print(f"  [OK] SpringBoard 5.5\" symlinks created: {links} (-640h-360w@2x)")
 
-    # 4.3 Cai dat SkeuseFullScreen.dylib (N56 360x640pt @3x) + SkeuseN56Enhancements + SkeuseTorchFix
+    # 4.3 Cai dat SkeuseFullScreen.dylib v3 (N56 360x640pt @3x) + SkeuseN56Enhancements + SkeuseTorchFix + N56Display.bundle
     dl_rel = "Library/MobileSubstrate/DynamicLibraries"
     for nm in (
         "SkeuseFullScreen.dylib",
@@ -950,6 +950,17 @@ def layer4_55inch_ui_and_n56_identity(ios6: Path, dst: Path, owners: dict) -> No
             raise RuntimeError(f"Thieu binary bien dich san {sp} (chay scripts/_build_n56_bins.py truoc)")
         mode = 0o755 if nm.endswith(".dylib") else 0o644
         put_file(dst, owners, f"{dl_rel}/{nm}", sp.read_bytes(), mode=mode)
+
+    # 4.3b Cai dat Settings -> N56AP Display PreferenceBundle (chon co tung app/game)
+    n56_bundle = N56_BINS / "N56Display.bundle"
+    n56_pref_entry = N56_BINS / "N56Display.plist"
+    if n56_bundle.is_dir() and n56_pref_entry.is_file():
+        for fp in sorted(n56_bundle.iterdir()):
+            if fp.is_file():
+                mode = 0o755 if fp.name == "N56Display" else 0o644
+                put_file(dst, owners, f"Library/PreferenceBundles/N56Display.bundle/{fp.name}", fp.read_bytes(), mode=mode)
+        put_file(dst, owners, "Library/PreferenceLoader/Preferences/N56Display.plist", n56_pref_entry.read_bytes(), mode=0o644)
+        print("  [OK] Installed Settings -> N56AP Display (N56Display.bundle)")
 
     # 4.4 Cau hinh backboardd (CA_DISABLE_DETACHED=1, GPU ON, go bo skeuse_vsyncfill.dylib 4.7")
     bb_rel = "System/Library/LaunchDaemons/com.apple.backboardd.plist"

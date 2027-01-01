@@ -23,9 +23,10 @@ A native **Linux x86_64** build, kernel-patching, flashing, and tethered-boot to
    - [Step 7 — Daily Tethered Boot (After Every Power-Off)](#step-7--daily-tethered-boot-after-every-power-off)
 5. [Post-Install Maintenance, SSH, 5.5" UI Updates & Logs](#post-install-maintenance-ssh-55-ui-updates--logs)
 6. [Restoring Back to Stock iOS 12.5.8](#restoring-back-to-stock-ios-1258)
-7. [Troubleshooting](#troubleshooting)
-8. [Repository Structure](#repository-structure)
-9. [Upstream Credits & License](#upstream-credits--acknowledgments)
+7. [Bugs & Hardware Issues Resolved (Verified on Real `N56AP`)](#bugs--hardware-issues-resolved-verified-on-real-n56ap)
+8. [Troubleshooting](#troubleshooting)
+9. [Repository Structure](#repository-structure)
+10. [Upstream Credits & License](#upstream-credits--acknowledgments)
 
 ---
 
@@ -39,7 +40,7 @@ This toolkit is **hard-locked** to the **iPhone 6 Plus (`iPhone7,1` / `N56AP`)**
 | **SoC / GPU** | Apple A8 (`T7000`), PowerVR GX6450 (`AGXMetalA8` + `OpenGLE1`/`DoubleSixGL` + `skeuse_mtlcd`) |
 | **Hardware Page Size** | **True 4 KB** (`radar_20804515=0 -use_hwpagesize`, `page_shift = 12`). All 7 A9 16 KB kernel workarounds and `iomfb_pa` contiguous-surface hacks are excluded; all 11 sites in `dyld_shared_cache_armv7s` are restored to 4 KB (`cache_4k_5s.py`). |
 | **Security Model** | **Pure-Python No-SEP** (`AppleKeyStoreUserClient::externalMethod` stub + `IOAESAccelerator` 32-bit / UID `0x835` / `0xbb8` FairPlay key). No `seprmvr64` binary required. |
-| **Display & UI** | 5.5" `1080x1920` (`360x640pt @3x`), `CA_DISABLE_DETACHED=1`, custom `SkeuseFullScreen.dylib` v2 (360x640pt `@3x` modal/splash/keyboard/app layouts, `@3x` shared artwork & Photos index-sheet fixes, and instant `X` app-uninstall fix). |
+| **Display & UI** | 5.5" `1080x1920` (`360x640pt @3x`), `CA_DISABLE_DETACHED=1`, custom `SkeuseFullScreen.dylib` v3 (360x640pt `@3x` modal/splash/keyboard/app layouts, default `Enlarged 5.5"` fullscreen scaling for 3rd-party games/apps, `Settings → N56AP Display` per-app switcher, global `@2x` artwork/scale fixes, 60 FPS OpenGL ES queue, and instant `X` app-uninstall fix). |
 | **Host OS / Tooling** | Native Linux x86_64 (`ext4`, **>= 25 GB free disk space**): `clang`, `ld64.lld`, custom pure-Python 32-bit Mach-O linker (`scripts/_macho32_ld.py`), `ldid`, `pyimg4`, `capstone`, `lief`, `dmg2img`, `hfsprogs`, `7z`, `zstd`, `Pillow`, `gaster`, `irecovery`, `img4`. |
 
 ---
@@ -407,6 +408,27 @@ Because checkm8 is tethered and your SecureROM/baseband are never permanently mo
 
 ---
 
+## Bugs & Hardware Issues Resolved (Verified on Real `N56AP`)
+
+Every issue below was encountered during end-to-end Linux build, NAND flashing, and live testing on a physical **iPhone 6 Plus (`iPhone7,1` / `N56AP`)**, root-caused from real device logs/binaries, and permanently fixed in the toolkit:
+
+| # | Issue / Symptom on Hardware | Root Cause | Permanent Fix in Repo |
+|---|---|---|---|
+| 1 | **Shared 10.2.1 IPSW `N66AP`/`N66mAP` contamination & 16 KB page traps** | `iPhone_5.5_10.2.1_14D27_Restore.ipsw` bundles both `N56AP` (A8, 4 KB) and `N66AP`/`N66mAP` (A9, 16 KB). | Strict `N56AP`-only extractor (`01_extract_n56.py`), true 4 KB kernel (`-use_hwpagesize`, 0 A9 16 KB workarounds), 11/11 4 KB DSC sites restored, and `07_verify_rootfs.py` hard-fail on any `N66`/`N61`/`A9` blob. |
+| 2 | **`Invalid B-tree node size` on `fsck_hfs -n` after `dd` of Linux-created DMG** | Linux `mkfs.hfsplus` writes 512-byte-sector HFS+ headers, while Apple A8 NAND exposes 4096-byte logical blocks. | `08_flash_n56.sh` automatically repacks the streamed RootFS on internal NAND into an Apple-native `newfs_hfs -s -v System` volume (`COPYFILE_DISABLE=1 tar`) and verifies clean `fsck_hfs -n`. |
+| 3 | **iOS 12 APFS `Permission denied` when writing `/dev/rdisk0s1s1`** | APFS containers expose read-only virtual `disk0s1s1..s3` nodes on the iOS 10 Ramdisk. | `08_flash_n56.sh` detects `EFI PART` at byte 4096, backs up the original GPT, performs a write-safety trial, writes a 2-partition Clean GPT (`disk0s2` Root / `disk0s1` Data), reboots cleanly, and flashes on Pass 2. |
+| 4 | **OpenSSH 6.7p1 immediate disconnect (`Connection reset by peer`)** | Modern Linux `ssh-keygen` defaults to OpenSSH private key format, rejected by iOS 6 OpenSSH 6.7p1, or missing `/var/empty`. | Generate RSA/ECDSA host keys with `-m PEM` + create `/var/empty` (`root:wheel 0755`) in `_rootfs_helper_n56.py` and `11_deploy_ui_fix_n56.sh`. |
+| 5 | **`mount_hfs: Invalid argument` on Ramdisk after a hard reboot** | Hard-resetting out of iOS 6 leaves the non-journaled HFS+ system partition marked dirty. | `11_deploy_ui_fix_n56.sh` and `12_rescue_cydia_n56.sh` run `/sbin/fsck_hfs -fy` automatically before mounting `/dev/disk0s2` and `/dev/disk0s1`. |
+| 6 | **Settings Wi-Fi modal shrinks window to corner & brief 320x480 app-launch flash** | Missing `_applicationFrameForInterfaceOrientation:`, `_setIsClassic:`, and `SBApplication` splash scaling hooks. | Integrated `DoubleSix` screen/modal/splash/keyboard hooks adapted to `360x640pt @3x` into `SkeuseFullScreen.dylib` (`scripts/_build_n56_bins.py`). |
+| 7 | **3rd-party games blurry (`1x` non-Retina), narrow, or off-center on 5.5" `@3x` panel** | iOS 6 games check `[UIScreen scale] == 2.0` (falling back to blurry `1x` on `3.0` panels), hardcode `320x568`/`320x480` coordinates, and `+[UIImage imageNamed:]` picks `1x` PNGs when `scale != 2.0`. | `SkeuseFullScreen.dylib` v3.4 adds caller-aware `smart_scale` (`2.0f` only to main game executables in `W==320` `Enlarged 5.5"` mode while `UIKit`/`QuartzCore` and `Full 5.5"` apps stay at native `3.0f` — crisp Retina HD with zero 2/3 black borders), screen-space Portrait/Landscape `zoomed_layer()`, `@2x`-first `pathForResource:ofType:` + `initWithContentsOfFile:` scale clamping, 4-slot 60 FPS `CAEAGLLayer` queue (`skeuse_eagl_queue`), and **`Settings → N56AP Display`** (`N56Display.bundle`, defaulting user apps/games to `Enlarged 5.5"`). |
+| 8 | **Settings (`Preferences.app`) instant crash on launch** | `hookPreferencesIconCache()` called `hookPathForResource()` a second time without an idempotency guard, overwriting `originalPathForResource` with itself (infinite recursion). | Added idempotency guards to `hookPathForResource()` & `hookImageFileScale()` and pinned `Preferences.app` to native `Full 5.5"` (`360x640 @3x`). |
+| 9 | **Black screen after installing AppSync Unified & Veteris `Depends:` failure** | Third-party `AppSyncUnified-FrontBoard.dylib` conflicts with iOS 6 `SpringBoard`/`installd`; Veteris requires `net.angelxwind.appsyncunified` in `dpkg/status`, and stock `a5s_install.c` rejected unsigned IPAs. | Upgraded `/usr/lib/libA5sInstall.dylib` to **Native AppSync v2** (`installd`-only, interposes `MISValidateSignature` & `MISValidateSignatureAndCopyInfo` for signed + unsigned/Veteris IPAs), registered virtual `net.angelxwind.appsyncunified (116.0)` in `dpkg/status` (`_rootfs_helper_n56.py` & `./ios6-6plus.sh install-appsync`), and added `./ios6-6plus.sh rescue --fix` (filtering `dpkg/status` safely on the Linux host via Python instead of missing Ramdisk `awk`). |
+| 10 | **SpringBoard freezes when tapping `X` to delete apps (icons keep jiggling)** | `SpringBoard` blocks its main thread on a semaphore inside `LBGetApplicationDocumentUsageInformation` waiting for iCloud `ubd`, which never replies on no-SEP XNU 10.2.1. | Embedded `n56_uninstall_fix.c` inside `SkeuseFullScreen.dylib` to patch SpringBoard's `_LBGetApplicationDocumentUsageInformation`, `_LBApplicationInfoHasLocalChanges`, and `_LBApplicationInfoHasUbiquitousItems` import pointers so the delete dialog opens in `0 ms`. |
+| 11 | **Camera video recording saves `50 KB` audio-only `.MOV` (black video playback)** | `MediaToolbox.framework/N56/AVCaptureSession.plist` retained `hdrSupported=True`, `stabilizationSupported=True`, and `SupportedStabilizationMethod=2` (H4ISP Gyro/EIS), dropping all video frames before `H264H2.videoencoder` (`frames=0`). | Stripped `hdrSupported`, `stabilizationSupported`, and all `SupportedStabilizationMethod` keys in `scripts/_rootfs_helper_n56.py` and added `./ios6-6plus.sh fix-video` for instant on-device patching. |
+| 12 | **Native Linux cross-linking & reproducibility gaps** | Needed `MH_BUNDLE` linking for Settings bundles on Linux, `pylzss`/`Pillow`/`zstandard` in `.venv`, real `dyld_shared_cache` dylib resolution, and 1-command IPSW/IM4M/tool setup without macOS. | Added `MH_BUNDLE` support to `scripts/_macho32_ld.py`, pure-Python SHA1+SHA256 ad-hoc signing fallback, real DSC indexing (`573` armv7s + `1,203` arm64) in `07_verify_rootfs.py`, plus `./ios6-6plus.sh download-ipsw`, `fetch-im4m`, and automatic `Legacy-iOS-Kit` binary discovery. |
+
+---
+
 ## Troubleshooting
 
 - **Do NOT install AppSync / AppSync Unified from Cydia (black screen after reboot):**
@@ -419,7 +441,7 @@ Because checkm8 is tethered and your SecureROM/baseband are never permanently mo
   2. OpenSSH 6.7p1 rejects newer OpenSSH private key format — if host keys were generated without `-m PEM`, boot SSH Ramdisk and run `./ios6-6plus.sh ui-fix --ramdisk` to install PEM host keys and `/var/empty`.
 - **`mount_hfs: Invalid argument` on Ramdisk after a hard reboot:** Hard-resetting out of iOS 6 leaves non-journaled HFS+ marked dirty. `./ios6-6plus.sh ui-fix --ramdisk` automatically runs `/sbin/fsck_hfs -fy` before mounting.
 - **Why Pass 2 repacks RootFS on internal NAND:** Linux `mkfs.hfsplus` writes 512-byte-sector HFS+ headers, whereas Apple's A8 NAND exposes 4096-byte logical blocks (`Invalid B-tree node size` in Apple `fsck_hfs`). `08_flash_n56.sh` solves this automatically by tar-repacking onto an Apple-native `newfs_hfs -s -v System` volume on-device and verifying clean `fsck_hfs -n`.
-- **5.5" UI tweaks, per-app sizing & instant app-uninstall:** `SkeuseFullScreen.dylib` v2 swizzles `-[UIScreen bounds]`, `-[UIScreen _applicationFrameForInterfaceOrientation:]` (preventing modal sheets like Settings Wi-Fi password from shrinking the window), `-[UIApplication _setIsClassic:]`, `SBApplication` launch splash scaling, and patches SpringBoard's `LBGetApplicationDocumentUsageInformation` import so tapping the `X` delete badge opens the uninstall alert immediately (no semaphore freeze waiting on `ubd`). Fixed 4" apps (`Calculator`, `MobileNotes`, `Compass`, `Weather`) automatically scale to fill `360x640pt @3x`.
+- **5.5" UI tweaks, per-app game scaling & instant app-uninstall:** `SkeuseFullScreen.dylib` v3 swizzles `-[UIScreen bounds]`, `-[UIScreen _applicationFrameForInterfaceOrientation:]` (preventing modal sheets like Settings Wi-Fi password from shrinking the window), `-[UIApplication _setIsClassic:]`, `SBApplication` launch splash scaling, global `@2x` resource/scale fixes across all 3x apps, 4-slot 60 FPS `CAEAGLLayer` queues, and patches SpringBoard's `LBGetApplicationDocumentUsageInformation` import so tapping the `X` delete badge opens the uninstall alert immediately. Fixed 4" system apps (`Calculator`, `MobileNotes`, `Compass`, `Weather`) and all 3rd-party user apps/games default to **`Enlarged 5.5"`** (`320x568` / `320x480` zoomed cleanly to fill `360x640` in both Portrait and Landscape), while `Cydia` and `Veteris` default to **`Full 5.5"`** — customizable per app anytime in **`Settings → N56AP Display`**.
 
 ---
 
@@ -448,8 +470,8 @@ ios6-6plus/
     ├── 10_collect_debug_logs.sh      # One-command SSH debug & crash log collector
     ├── 11_deploy_ui_fix_n56.sh       # Live / Ramdisk deployer for 5.5" UI v2 & SSH PEM keys
     ├── 12_rescue_cydia_n56.sh        # Non-destructive Cydia tweak / AppSync black-screen rescuer
-    ├── _macho32_ld.py                # Pure-Python armv7s Mach-O 32-bit linker & SDK overlay
-    ├── _build_n56_bins.py            # Native Linux cross-compiler for 7 N56AP Mach-O binaries
+    ├── _macho32_ld.py                # Pure-Python armv7s Mach-O 32-bit linker (DYLIB/EXECUTE/BUNDLE)
+    ├── _build_n56_bins.py            # Native Linux cross-compiler for 8 N56AP Mach-O binaries (+ N56Display.bundle)
     ├── _ramdisk_helper_n56.py        # SSH Ramdisk Mach-O compatibility & libiconv helper
     └── _rootfs_helper_n56.py         # Selective A8 overlay + pure N56AP firmware + 5.5" UI assembler
 ```

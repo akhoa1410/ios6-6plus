@@ -510,37 +510,106 @@ def ensure_extra_headers(sdk_dir: Path) -> None:
 
 
 def build_skeuse_fullscreen(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
-    """Bien dich SkeuseFullScreen.dylib v2 cho N56AP (5.5" 360x640pt @3x):
-    Ket hop DoubleSix full-screen/modal/splash/keyboard/app-layout (port chuan 360x640 @3x)
-    + Skeuse @3x artwork/icon/linen/Photos index-sheet fixes (skeuse_setup_layout.m)
-    + wallpaper_heal + respring.
-    Fix triet de:
-      - Khong bi co nho goc man hinh sau khi dong ban phim / trang modal trong Settings
-        (_applicationFrameForInterfaceOrientation: + _setIsClassic:).
-      - Khong bi chop nho 320x480 luc moi mo app (SBApplication launch splash scaling).
-      - Ban phim keo rong 360pt/640pt sac net theo pixel @3x, Dock/LockBar/Safari/Music/Phone/Clock/Weather/Camera deu can chinh.
+    """Bien dich SkeuseFullScreen.dylib v3 cho N56AP (5.5" 360x640pt @3x):
+    Toi uu toan dien giao dien 5.5" + Game/App ben thu 3:
+      - Per-app display sizing (sizes.m + N56Display Settings bundle): chon Enlarged / Full 5.5" / iPhone 5.
+      - Retina @2x scale lock (2.0f) cho che do Enlarged & iPhone 5 -> game khong bi roi ve 1x mo/vo hat hay lech goc!
+      - Ma tran zoomed_layer chuan screen-space cho ca Portrait & Landscape (game xoay ngang khong lech).
+      - Mo rong @2x pathForResource + initWithContentsOfFile scale fix cho TOAN BO UIKit apps tren man 3x.
+      - Tich hop skeuse_eagl_queue (60 FPS OpenGL ES), panorama, googlemaps, savefield, va xoa app tuc thi (0 ms).
     """
-    print("[1/7] Building SkeuseFullScreen.dylib v2 (N56AP 5.5\" 360x640pt @3x + DoubleSix layout/modal/splash fixes)...")
+    print("[1/8] Building SkeuseFullScreen.dylib v3 (5.5\" @3x + per-app sizing + @2x Retina game fix + 60fps GL)...")
     src_dir = tmp / "fs_src"
     src_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Port DoubleSix.c -> n56_screen.c (360x640pt @3x, swizzle bounds + _applicationFrameForInterfaceOrientation: + _setIsClassic: + Enlarged zoom)
+    # 1. Port DoubleSix.c -> n56_screen.c (360x640pt @3x, default Enlarged 5.5" for 3rd-party games/apps, proper landscape matrix)
     ds_c = (DS_TWEAK / "DoubleSix.c").read_text(encoding="utf-8")
     for a, b in (
         ("float doublesix_w = 375, doublesix_h = 667;", "float doublesix_w = 360, doublesix_h = 640;"),
         ("*w = 375; *h = 667;", "*w = 360; *h = 640;"),
         ("*w = size == 2 ? 375 : 320; *h = tall ? (size == 2 ? 667 : 568) : 480 * *w / 320;",
          "*w = size == 2 ? 360 : 320; *h = tall ? (size == 2 ? 640 : 568) : 480 * *w / 320;"),
-        ("float x = 375 / W, y = H == 568 ? 667 / H : x;", "float x = 360 / W, y = H == 568 ? 640 / H : x;"),
+        ('    while (!yes && (n = readdir(d))) yes = strstr(n->d_name, "-568h@2x") != 0;\n    closedir(d); return yes;',
+         '    while (!yes && (n = readdir(d))) yes = (strstr(n->d_name, "568h") != 0 || strcmp(n->d_name, "Assets.car") == 0);\n'
+         '    closedir(d);\n'
+         '    if (!yes) {\n'
+         '        char ip[1050];\n'
+         '        if (snprintf(ip, sizeof ip, "%s/Info.plist", dir) < (int)sizeof ip) {\n'
+         '            int fd = open(ip, O_RDONLY);\n'
+         '            if (fd >= 0) {\n'
+         '                static char ib[32768]; ssize_t r = read(fd, ib, sizeof ib - 1); close(fd);\n'
+         '                if (r > 0) {\n'
+         '                    for (ssize_t k = 0; k + 3 < r; k++) {\n'
+         '                        if (ib[k] == \'5\' && ib[k+1] == \'6\' && ib[k+2] == \'8\' && ib[k+3] == \'h\') { yes = 1; break; }\n'
+         '                    }\n'
+         '                }\n'
+         '            }\n'
+         '        }\n'
+         '    }\n'
+         '    return yes;'),
+        ('return strstr(exe, "/Calculator.app") || strstr(exe, "/MobileNotes.app") || strstr(exe, "/Compass.app") || strstr(exe, "/Weather.app") ? 2 : 0;',
+         'if (strstr(exe, "/Calculator.app") || strstr(exe, "/MobileNotes.app") || strstr(exe, "/Compass.app") || strstr(exe, "/Weather.app")) return 2;\n'
+         '    if (strstr(exe, "/Cydia.app") || strstr(exe, "/Veteris.app") || strstr(exe, "/Preferences.app")) return 3;\n'
+         '    /* Default all 3rd-party user apps & games (/var/mobile/Applications/...) to Enlarged 5.5" (2) */\n'
+         '    if (strstr(exe, "/var/mobile/Applications/")) return 2;\n'
+         '    return 0;'),
+        ('int size = doublesix_app_size(CFBundleGetIdentifier(CFBundleGetMainBundle()));\n    int edef = default_size(exe); if (!size) size = edef;',
+         'int size = doublesix_app_size(CFBundleGetIdentifier(CFBundleGetMainBundle()));\n'
+         '    int edef = default_size(exe); if (!size) size = edef;\n'
+         '    if (strstr(exe, "/Preferences.app")) size = 3;'),
+        ("float x = 375 / W, y = H == 568 ? 667 / H : x;\n    t.a *= x; t.b *= x; t.c *= y; t.d *= y;",
+         "float sx = 360.0f / W, sy = (H == 568.0f) ? (640.0f / H) : sx;\n    t.a *= sx; t.c *= sx; t.b *= sy; t.d *= sy;"),
         ("if (W == 375 && H == 667 &&", "if (W == 360 && H == 640 &&"),
+        ("static float no_offset(void *self, void *cmd) { (void)self; (void)cmd; return 0; }",
+         "static float no_offset(void *self, void *cmd) { (void)self; (void)cmd; return 0; }\n"
+         "/* Caller-aware UIScreen.scale: return 2.0f ONLY when called directly from the app/game main binary\n"
+         " * so iOS 6 games checking (scale == 2.0) enable crisp Retina @2x textures & GL framebuffers instead\n"
+         " * of falling back to blurry 1x — while UIKit/QuartzCore (dyld_shared_cache) still sees 3.0f so\n"
+         " * UIWindow & zoomed_layer fill the full 1080x1920 5.5\" screen without 2/3 black borders! */\n"
+         "#include <mach-o/loader.h>\n"
+         "extern const struct mach_header *_dyld_get_image_header(uint32_t);\n"
+         "extern intptr_t _dyld_get_image_vmaddr_slide(uint32_t);\n"
+         "typedef float (*ScaleIMP)(void *, void *);\n"
+         "static ScaleIMP real_scale;\n"
+         "static uintptr_t g_exe_lo, g_exe_hi;\n"
+         "static void init_exe_range(void) {\n"
+         "    const struct mach_header *mh = _dyld_get_image_header(0);\n"
+         "    if (!mh || mh->magic != MH_MAGIC) return;\n"
+         "    intptr_t slide = _dyld_get_image_vmaddr_slide(0);\n"
+         "    const uint8_t *p = (const uint8_t *)(mh + 1);\n"
+         "    for (uint32_t i = 0; i < mh->ncmds; i++) {\n"
+         "        const struct load_command *lc = (const struct load_command *)p;\n"
+         "        if (lc->cmd == LC_SEGMENT) {\n"
+         "            const struct segment_command *sg = (const struct segment_command *)lc;\n"
+         "            if (!strcmp(sg->segname, \"__TEXT\")) {\n"
+         "                g_exe_lo = (uintptr_t)(slide + (intptr_t)sg->vmaddr);\n"
+         "                g_exe_hi = g_exe_lo + sg->vmsize;\n"
+         "                return;\n"
+         "            }\n"
+         "        }\n"
+         "        p += lc->cmdsize;\n"
+         "    }\n"
+         "}\n"
+         "static float smart_scale(void *self, void *cmd) {\n"
+         "    uintptr_t lr = (uintptr_t)__builtin_return_address(0);\n"
+         "    if (lr >= g_exe_lo && lr < g_exe_hi) return 2.0f;\n"
+         "    return real_scale ? real_scale(self, cmd) : 3.0f;\n"
+         "}"),
+        ("real_bounds = (RectIMP)set(mb, (void *)bounds); real_frame = (FrameIMP)set(mf, (void *)frame);",
+         "real_bounds = (RectIMP)set(mb, (void *)bounds); real_frame = (FrameIMP)set(mf, (void *)frame);\n"
+         "    /* Only apply caller-aware 2.0f Retina scale in W==320 (Enlarged/iPhone 5) apps/games;\n"
+         "     * Full 5.5\" (W==360) apps like Settings, Cydia, Veteris must keep native 3.0f scale! */\n"
+         "    if (W == 320) {\n"
+         "        init_exe_range();\n"
+         "        if (g_exe_hi > g_exe_lo && (mb = meth(c, sel(\"scale\")))) real_scale = (ScaleIMP)set(mb, (void *)smart_scale);\n"
+         "    }"),
         ("static void *(*send)(void *, void *);", "static void *(*n56_msgsend)(void *, void *);"),
         ("((void (*)(void *, void *, Affine))send)", "((void (*)(void *, void *, Affine))n56_msgsend)"),
         ("send = (void *(*)(void *, void *))dlsym", "n56_msgsend = (void *(*)(void *, void *))dlsym"),
         ("if (send && send_stret && get_ivar)", "if (n56_msgsend && send_stret && get_ivar)"),
     ):
-        assert ds_c.count(a) == 1, f"DoubleSix.c anchor missing: {a}"
+        assert ds_c.count(a) == 1, f"DoubleSix.c anchor missing: {a[:60]}"
         ds_c = ds_c.replace(a, b)
-    # Cung cap helper skeuse_panel_width/height/logf cho cac module Skeuse (.m)
     ds_c += (
         "\nfloat skeuse_panel_width(void) { return 360.0f; }\n"
         "float skeuse_panel_height(void) { return 640.0f; }\n"
@@ -565,7 +634,7 @@ def build_skeuse_fullscreen(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
         kb_c = kb_c.replace(a, b)
     (src_dir / "n56_keyboard.c").write_text(kb_c, encoding="utf-8")
 
-    # 3. Port layout.m -> n56_layout.m (360x640 @3x, -640h, giu icon 57pt mac dinh sach dep tren 360pt)
+    # 3. Port layout.m -> n56_layout.m (360x640 @3x, -640h, N56AP Display icon)
     lay_m = (DS_TWEAK / "layout.m").read_text(encoding="utf-8")
     for a, b in (
         ("#define W 375.0f\n#define H 667.0f", "#define W 360.0f\n#define H 640.0f"),
@@ -575,6 +644,7 @@ def build_skeuse_fullscreen(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
         ('@"-667h"', '@"-640h"'),
         ("r.origin.x = (int)(r.origin.x * 2 + .5f) / 2.0f; r.size.width = (int)(r.size.width * 2 + .5f) / 2.0f;",
          "r.origin.x = (int)(r.origin.x * 3 + .5f) / 3.0f; r.size.width = (int)(r.size.width * 3 + .5f) / 3.0f;"),
+        ('if ([[s name] isEqualToString:@"DoubleSix"])', 'if ([[s name] isEqualToString:@"N56AP Display"])'),
         ("if (on || !set) {", "if (on && set) {"),
         ('real_named = hook("UIImage", @selector(_deviceSpecificImageNamed:), 1, (void *)named); real_named_in = hook("UIImage", @selector(_deviceSpecificImageNamed:inBundle:), 1, (void *)named_in);',
          'if (strcmp(n, "Setup")) { real_named = hook("UIImage", @selector(_deviceSpecificImageNamed:), 1, (void *)named); real_named_in = hook("UIImage", @selector(_deviceSpecificImageNamed:inBundle:), 1, (void *)named_in); }'),
@@ -587,21 +657,132 @@ def build_skeuse_fullscreen(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
         lay_m = lay_m.replace(a, b)
     (src_dir / "n56_layout.m").write_text(lay_m, encoding="utf-8")
 
-    # 4. Patch skeuse_setup_layout.m -> them N56 vao hw.model check (giu toan bo fix @3x shared artwork, icon cache, linen -640h-360w, Photos index-sheet)
+    # 4. Port sizes.m -> n56_sizes.m (default Enlarged 5.5" for all 3rd-party apps without nag popup + drop Push iTunes nag)
+    sizes_m = (DS_TWEAK / "sizes.m").read_text(encoding="utf-8")
+    for a, b in (
+        ('static int asks(id bundle) { return [bundle isKindOfClass:CLS("NSString")] && ![bundle hasPrefix:@"com.apple."]; }',
+         '/* Default all 3rd-party apps/games straight to Enlarged 5.5" without blocking launch popup; users can still customize per-app in Settings > N56AP Display. */\n'
+         'static int asks(id bundle) { (void)bundle; return 0; }'),
+        ('extern unsigned long long dispatch_time(unsigned long long, long long); extern const char _dispatch_main_q; extern void dispatch_after_f(unsigned long long, const void *queue, void *, void (*)(void *));',
+         '/* dispatch helpers in compat_darwin.h */'),
+        ('if (!CFPreferencesGetAppBooleanValue(@"welcomed", PREFS, 0)) dispatch_after_f(dispatch_time(0, 5000000000LL), &_dispatch_main_q, 0, welcome);      /* once SpringBoard is up */',
+         '/* welcome popup intentionally disabled on N56AP */ (void)welcome;'),
+    ):
+        assert sizes_m.count(a) == 1, f"sizes.m anchor missing: {a[:60]}"
+        sizes_m = sizes_m.replace(a, b)
+    (src_dir / "n56_sizes.m").write_text(sizes_m, encoding="utf-8")
+
+    # 5. Patch skeuse_setup_layout.m -> N56 support + enable @2x path/scale fixes across ALL 3x apps (not only SpringBoard!)
     setup_m = (SKEUSE_TOOLS / "skeuse_setup_layout.m").read_text(encoding="utf-8")
-    needle_setup = '(strncmp(model, "N66", 3) && strncmp(model, "N71", 3))'
-    assert setup_m.count(needle_setup) == 1, "N66/N71 check not found in skeuse_setup_layout.m"
-    setup_m = setup_m.replace(
-        needle_setup,
-        '(strncmp(model, "N56", 3) && strncmp(model, "N66", 3) && strncmp(model, "N71", 3))',
-    )
+    for a, b in (
+        ('(strncmp(model, "N66", 3) && strncmp(model, "N71", 3))',
+         '(strncmp(model, "N56", 3) && strncmp(model, "N66", 3) && strncmp(model, "N71", 3))'),
+        ('static id pathForResource(id self, SEL cmd, id name, id ofType) {\n'
+         '    id result = originalPathForResource(self, cmd, name, ofType);\n'
+         '    if (!result && name) {\n'
+         '        id alt = 0;\n'
+         '        if ([name hasSuffix:@"-640h-360w"])\n'
+         '            alt = [name stringByAppendingString:@"@2x"];\n'
+         '        else if ([name isEqualToString:@"iconCache"] && ofType && [ofType isEqualToString:@"artwork"])\n'
+         '            alt = @"iconCache@2x";\n'
+         '        if (alt) {\n'
+         '            result = originalPathForResource(self, cmd, alt, ofType);\n'
+         '            if (result) {\n'
+         '                const char *p = [alt UTF8String];\n'
+         '                char b[200];\n'
+         '                snprintf(b, sizeof b, "pathForResource @2x: %s", p ? p : "?");\n'
+         '                skeuse_logf(b);\n'
+         '            }\n'
+         '        }\n'
+         '    }\n'
+         '    return result;\n'
+         '}',
+         'static id pathForResource(id self, SEL cmd, id name, id ofType) {\n'
+         '    /* On 3x screens, iOS 6 UIKit (+[UIImage imageNamed:]) checks (scale == 2.0) and falls back\n'
+         '     * to loading blurry 1x PNGs even when @2x.png exists! When called from shared-cache UIKit\n'
+         '     * (caller >= 0x20000000), prefer @2x~iphone / @2x FIRST before falling back to 1x. */\n'
+         '    uintptr_t caller = (uintptr_t)__builtin_return_address(0);\n'
+         '    if (name && caller >= 0x20000000u && ofType &&\n'
+         '        ([ofType isEqualToString:@"png"] || [ofType isEqualToString:@"PNG"]) &&\n'
+         '        ![name hasSuffix:@"@2x"] && ![name hasSuffix:@"@2x~iphone"]) {\n'
+         '        id hi = originalPathForResource(self, cmd, [name stringByAppendingString:@"@2x~iphone"], ofType);\n'
+         '        if (hi) return hi;\n'
+         '        hi = originalPathForResource(self, cmd, [name stringByAppendingString:@"@2x"], ofType);\n'
+         '        if (hi) return hi;\n'
+         '    }\n'
+         '    id result = originalPathForResource(self, cmd, name, ofType);\n'
+         '    if (!result && name) {\n'
+         '        id alt = 0;\n'
+         '        if ([name hasSuffix:@"-640h-360w"])\n'
+         '            alt = [name stringByAppendingString:@"@2x"];\n'
+         '        else if ([name isEqualToString:@"iconCache"] && ofType && [ofType isEqualToString:@"artwork"])\n'
+         '            alt = @"iconCache@2x";\n'
+         '        else if (ofType && ([ofType isEqualToString:@"png"] || [ofType isEqualToString:@"PNG"]) && ![name hasSuffix:@"@2x"] && ![name hasSuffix:@"@2x~iphone"]) {\n'
+         '            id alt1 = [name stringByAppendingString:@"@2x~iphone"];\n'
+         '            result = originalPathForResource(self, cmd, alt1, ofType);\n'
+         '            if (result) return result;\n'
+         '            alt = [name stringByAppendingString:@"@2x"];\n'
+         '        }\n'
+         '        if (alt) {\n'
+         '            result = originalPathForResource(self, cmd, alt, ofType);\n'
+         '        }\n'
+         '    }\n'
+         '    return result;\n'
+         '}'),
+        ('if (img && path && [path hasSuffix:@"@2x.png"]) {',
+         'if (img && path && ([path hasSuffix:@"@2x.png"] || [path hasSuffix:@"@2x~iphone.png"])) {'),
+        ('    hookSharedArtwork();   // every UIKit process on the 6s family (N71/N66)\n    hookIndexSheetFormat();  // Photos camera roll thumbnail format\n    hookAlbumGrid();       // Photos camera roll / Settings wallpaper picker\n    _dyld_register_func_for_add_image(albumImageAdded);   // PhotoLibrary may load later (Preferences bundles)',
+         '    hookSharedArtwork();   // every UIKit process on N56/N66/N71\n'
+         '    hookPathForResource(); // fallback missing 1x PNG/artwork lookups to @2x on 3x panel\n'
+         '    hookImageFileScale();  // prevent @2x.png/@2x~iphone.png being tagged 3x (2/3 shrink) in all apps\n'
+         '    hookIndexSheetFormat();  // Photos camera roll thumbnail format\n'
+         '    hookAlbumGrid();       // Photos camera roll / Settings wallpaper picker\n'
+         '    _dyld_register_func_for_add_image(albumImageAdded);   // PhotoLibrary may load later (Preferences bundles)'),
+        ('static void hookPathForResource(void) {\n'
+         '    Class cls = objc_getClass("NSBundle");\n'
+         '    if (!cls) return;\n'
+         '    void *method = class_getInstanceMethod(cls, @selector(pathForResource:ofType:));\n'
+         '    if (!method) return;\n'
+         '    originalPathForResource = (id (*)(id, SEL, id, id))method_setImplementation(method, (void *)pathForResource);\n'
+         '}',
+         'static void hookPathForResource(void) {\n'
+         '    if (originalPathForResource) return; /* guard: hookPreferencesIconCache() also calls this! */\n'
+         '    Class cls = objc_getClass("NSBundle");\n'
+         '    if (!cls) return;\n'
+         '    void *method = class_getInstanceMethod(cls, @selector(pathForResource:ofType:));\n'
+         '    if (!method) return;\n'
+         '    originalPathForResource = (id (*)(id, SEL, id, id))method_setImplementation(method, (void *)pathForResource);\n'
+         '}'),
+        ('static void hookImageFileScale(void) {\n'
+         '    Class cls = objc_getClass("UIImage");\n'
+         '    if (!cls) return;\n'
+         '    void *method = class_getInstanceMethod(cls, @selector(initWithContentsOfFile:));\n'
+         '    if (!method) return;\n'
+         '    originalInitWithContentsOfFile = (id (*)(id, SEL, id))method_setImplementation(method, (void *)initWithContentsOfFile);\n'
+         '}',
+         'static void hookImageFileScale(void) {\n'
+         '    if (originalInitWithContentsOfFile) return;\n'
+         '    Class cls = objc_getClass("UIImage");\n'
+         '    if (!cls) return;\n'
+         '    void *method = class_getInstanceMethod(cls, @selector(initWithContentsOfFile:));\n'
+         '    if (!method) return;\n'
+         '    originalInitWithContentsOfFile = (id (*)(id, SEL, id))method_setImplementation(method, (void *)initWithContentsOfFile);\n'
+         '}'),
+        ('        hookPathForResource();\n        hookImageFileScale();',
+         '        /* already hooked globally above */'),
+    ):
+        assert setup_m.count(a) == 1, f"skeuse_setup_layout.m anchor missing: {a[:60]}"
+        setup_m = setup_m.replace(a, b)
     (src_dir / "skeuse_setup_layout.m").write_text(setup_m, encoding="utf-8")
 
-    # 5. Copy wallpaper_heal & respring
+    # 6. Copy wallpaper_heal, respring, 60fps OpenGL ES queue fix, panorama, googlemaps, savefield
     for nm in ("skeuse_wallpaper_heal.m", "skeuse_respring.m"):
         shutil.copy2(SKEUSE_TOOLS / nm, src_dir / nm)
+    shutil.copy2(DS_TWEAK / "skeuse/skeuse_eagl_queue.c", src_dir / "skeuse_eagl_queue.c")
+    for nm in ("panorama.c", "googlemaps.c", "savefield.c"):
+        shutil.copy2(DS_TWEAK / nm, src_dir / nm)
 
-    # 6. SpringBoard instant app-uninstall fix (adapted from Skeuse skeuse_sbfix.c):
+    # 7. SpringBoard instant app-uninstall fix (adapted from Skeuse skeuse_sbfix.c):
     # Tapping the 'X' delete badge calls LBGetApplicationDocumentUsageInformation() in
     # Librarian.framework and blocks SpringBoard's main thread on a semaphore waiting for ubd
     # (which never replies on no-SEP iOS 10 XNU, freezing SpringBoard while icons keep jiggling).
@@ -703,7 +884,20 @@ static void n56_install_uninstall_fix(void) {
     )
 
     objs: list[Path] = []
-    for nm in ("n56_screen.c", "n56_keyboard.c", "n56_layout.m", "skeuse_setup_layout.m", "skeuse_wallpaper_heal.m", "skeuse_respring.m", "n56_uninstall_fix.c"):
+    for nm in (
+        "n56_screen.c",
+        "n56_keyboard.c",
+        "n56_layout.m",
+        "n56_sizes.m",
+        "skeuse_setup_layout.m",
+        "skeuse_wallpaper_heal.m",
+        "skeuse_respring.m",
+        "skeuse_eagl_queue.c",
+        "panorama.c",
+        "googlemaps.c",
+        "savefield.c",
+        "n56_uninstall_fix.c",
+    ):
         s = src_dir / nm
         o = tmp / f"fs_{s.stem}.o"
         compile_arm32(s, o, sdk_dir, compat_h)
@@ -723,6 +917,86 @@ static void n56_install_uninstall_fix(void) {
     (OUT_DIR / "SkeuseFullScreen.plist").write_text(
         '{ Filter = { Bundles = ( "com.apple.UIKit" ); }; }\n', encoding="utf-8"
     )
+    return out
+
+
+def build_n56_display_bundle(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
+    """Bien dich PreferenceBundle Settings -> N56AP Display (chon co tung app/game, Larger Icons, Respring)."""
+    print("[8/8] Building N56Display.bundle (Settings -> N56AP Display per-app size & game scaler)...")
+    src_m = tmp / "n56_settings.m"
+    st = (DS_TWEAK / "settings.m").read_text(encoding="utf-8")
+    for a, b in (
+        ("UIGraphicsBeginImageContextWithOptions(sz, 0, 2.0f);",
+         "UIGraphicsBeginImageContextWithOptions(sz, 0, 3.0f);"),
+        ('id titles = ask ? [NSArray arrayWithObjects:@"Ask", @"iPhone 5", @"Enlarged", @"iPhone 6", (id)0]\n                    : [NSArray arrayWithObjects:@"iPhone 5", @"Enlarged", @"iPhone 6", (id)0];',
+         'id titles = ask ? [NSArray arrayWithObjects:@"Default (Enlarged)", @"iPhone 5", @"Enlarged 5.5\\"", @"Full 5.5\\"", (id)0]\n                    : [NSArray arrayWithObjects:@"iPhone 5", @"Enlarged 5.5\\"", @"Full 5.5\\"", (id)0];'),
+        ('id out = [NSMutableArray array], names[] = { @"iPhone 5", @"Enlarged", @"iPhone 6" }, texts[] = { @"Apps show at their original size.", @"Uses the iPhone 5\'s sizing but enlarged to fill the screen.", @"Forced to the iPhone 6\'s sizing. Will break some apps\' UI." };',
+         'id out = [NSMutableArray array], names[] = { @"iPhone 5", @"Enlarged 5.5\\"", @"Full 5.5\\"" }, texts[] = { @"Original iPhone 5 size centered on screen.", @"Default for games & user apps: renders at iPhone 5/4 layout then zooms smoothly to fill 5.5\\".", @"Full 360x640 @3x native layout. Best for UIKit apps (Settings, Safari, Cydia, Veteris)." };'),
+        ('[out addObject:group(@"User Apps", 0)]; add_rows(out, user, self, 0 /* Ask */, 1);',
+         '[out addObject:group(@"User Apps", 0)]; add_rows(out, user, self, 2 /* Enlarged 5.5" default */, 1);'),
+        ('/Library/PreferenceBundles/DoubleSix.bundle/size-%d.png',
+         '/Library/PreferenceBundles/N56Display.bundle/size-%d.png'),
+        ('[large setProperty:[NSNumber numberWithInt:1] forKey:@"default"];',
+         '[large setProperty:[NSNumber numberWithInt:0] forKey:@"default"];'),
+        ('id end = group(0, @"Made with \\u2764\\ufe0f by calvinkNT");',
+         'id end = group(0, @"iPhone 6 Plus (N56AP 5.5\\" @3x) — Per-App Display & Game Scaler");'),
+    ):
+        assert st.count(a) == 1, f"settings.m anchor missing: {a[:60]}"
+        st = st.replace(a, b)
+    # Add minimal spawn.h declaration if absent in sdk_overlay
+    st = "typedef int pid_t;\nint posix_spawn(pid_t *, const char *, const void *, const void *, char *const[], char *const[]);\n" + st.replace("#include <spawn.h>", "")
+    src_m.write_text(st, encoding="utf-8")
+
+    o = tmp / "n56_settings.o"
+    compile_arm32(src_m, o, sdk_dir, compat_h)
+    bdir = OUT_DIR / "N56Display.bundle"
+    bdir.mkdir(parents=True, exist_ok=True)
+    out = bdir / "N56Display"
+    link_macho32(
+        [o],
+        out,
+        is_dylib=False,
+        is_bundle=True,
+        tbd_paths=sorted(SKEUSE_TBD.glob("*.tbd")),
+        dynamic_lookup=True,
+        ldid_bin=None,
+    )
+    adhoc_sign_macho(out, "N56Display")
+
+    import plistlib
+    info_pl = {
+        "CFBundleIdentifier": "com.n56ap.displaysettings",
+        "CFBundleExecutable": "N56Display",
+        "CFBundleName": "N56AP Display",
+        "CFBundlePackageType": "BNDL",
+        "CFBundleVersion": "1",
+        "NSPrincipalClass": "DoubleSixController",
+    }
+    (bdir / "Info.plist").write_bytes(plistlib.dumps(info_pl, fmt=plistlib.FMT_BINARY))
+
+    entry_pl = {
+        "entry": {
+            "bundle": "N56Display",
+            "cell": "PSLinkCell",
+            "detail": "DoubleSixController",
+            "isController": True,
+            "label": "N56AP Display",
+        }
+    }
+    (OUT_DIR / "N56Display.plist").write_bytes(plistlib.dumps(entry_pl, fmt=plistlib.FMT_BINARY))
+
+    # Resize preview PNGs (size-1..3.png) cleanly via Pillow if available, else copy as-is
+    for i in (1, 2, 3):
+        sp = DS_TWEAK / f"size-{i}.png"
+        if sp.is_file():
+            dp = bdir / f"size-{i}.png"
+            try:
+                from PIL import Image
+                im = Image.open(sp)
+                im.thumbnail((384, 384))
+                im.save(dp, format="PNG")
+            except Exception:
+                shutil.copy2(sp, dp)
     return out
 
 
@@ -1114,7 +1388,7 @@ def build_skeuse_tlsd(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
     return out
 
 
-def verify_binary(path: Path, expect_arch: str, expect_dylib: bool) -> dict:
+def verify_binary(path: Path, expect_arch: str, expect_type: str) -> dict:
     raw = path.read_bytes()
     magic = struct.unpack_from("<I", raw, 0)[0]
     want_magic = 0xFEEDFACE if expect_arch == "armv7s" else 0xFEEDFACF
@@ -1125,16 +1399,19 @@ def verify_binary(path: Path, expect_arch: str, expect_dylib: bool) -> dict:
         raise RuntimeError(f"{path}: lief failed to parse Mach-O")
     b = m.at(0)
     ft = b.header.file_type
-    if expect_dylib and ft != lief.MachO.Header.FILE_TYPE.DYLIB:
-        raise RuntimeError(f"{path}: expected DYLIB, got {ft}")
-    if not expect_dylib and ft != lief.MachO.Header.FILE_TYPE.EXECUTE:
-        raise RuntimeError(f"{path}: expected EXECUTE, got {ft}")
+    want_ft = {
+        "DYLIB": lief.MachO.Header.FILE_TYPE.DYLIB,
+        "BUNDLE": lief.MachO.Header.FILE_TYPE.BUNDLE,
+        "EXECUTE": lief.MachO.Header.FILE_TYPE.EXECUTE,
+    }[expect_type]
+    if ft != want_ft:
+        raise RuntimeError(f"{path}: expected {expect_type}, got {ft}")
     if not b.has_code_signature:
         raise RuntimeError(f"{path}: missing LC_CODE_SIGNATURE (ldid -S failed)")
     info = {
         "file": path.name,
         "arch": expect_arch,
-        "type": "DYLIB" if expect_dylib else "EXECUTE",
+        "type": expect_type,
         "size": len(raw),
         "sha256": hashlib.sha256(raw).hexdigest(),
         "has_code_signature": bool(b.has_code_signature),
@@ -1142,7 +1419,7 @@ def verify_binary(path: Path, expect_arch: str, expect_dylib: bool) -> dict:
         "dylib_id": b.dylib_id.name if hasattr(b, "dylib_id") and b.dylib_id else None,
         "libs": [lib.name for lib in b.libraries],
     }
-    if expect_arch == "arm64" and not expect_dylib:
+    if expect_arch == "arm64" and expect_type == "EXECUTE":
         assert info["dylinker"] == "/usr/lib/dyld64", f"{path}: bad dylinker {info['dylinker']}"
     print(f"  [OK] {path.name:28s} {expect_arch:6s} {info['type']:7s} {len(raw):8d} B  signed=True")
     return info
@@ -1165,17 +1442,18 @@ def main() -> int:
             )
 
         built = [
-            (build_skeuse_fullscreen(tmp, sdk_dir, compat_h), "armv7s", True),
-            (build_n56_enhancements(tmp, sdk_dir, compat_h), "armv7s", True),
-            (build_torchfix(tmp, sdk_dir, compat_h), "armv7s", True),
-            (build_a5s_lockbot(tmp, sdk_dir, compat_h), "armv7s", True),
-            (build_a5s_install(tmp, sdk_dir, compat_h), "armv7s", True),
-            (build_a5s_wifi_link(tmp, sdk_dir, compat_h), "armv7s", False),
-            (build_skeuse_tlsd(tmp, sdk_dir, compat_h), "arm64", False),
+            (build_skeuse_fullscreen(tmp, sdk_dir, compat_h), "armv7s", "DYLIB"),
+            (build_n56_enhancements(tmp, sdk_dir, compat_h), "armv7s", "DYLIB"),
+            (build_torchfix(tmp, sdk_dir, compat_h), "armv7s", "DYLIB"),
+            (build_a5s_lockbot(tmp, sdk_dir, compat_h), "armv7s", "DYLIB"),
+            (build_a5s_install(tmp, sdk_dir, compat_h), "armv7s", "DYLIB"),
+            (build_a5s_wifi_link(tmp, sdk_dir, compat_h), "armv7s", "EXECUTE"),
+            (build_skeuse_tlsd(tmp, sdk_dir, compat_h), "arm64", "EXECUTE"),
+            (build_n56_display_bundle(tmp, sdk_dir, compat_h), "armv7s", "BUNDLE"),
         ]
 
         print("\n=== Verifying compiled Mach-O binaries with lief ===")
-        manifest = [verify_binary(p, arch, is_dl) for p, arch, is_dl in built]
+        manifest = [verify_binary(p, arch, ftype) for p, arch, ftype in built]
         (OUT_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         print(f"\nALL {len(manifest)} N56AP binaries compiled & verified -> {OUT_DIR}")
     return 0
