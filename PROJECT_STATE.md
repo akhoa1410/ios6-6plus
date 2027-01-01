@@ -1,7 +1,7 @@
 # PROJECT_STATE — iOS 6.1.4 on iPhone 6 Plus (`iPhone7,1` / `N56AP`)
 
-## Current Status: VERIFIED WORKING ON REAL HARDWARE (Phases 0–4 Complete + Live 5.5" UI v2 & OpenSSH PEM Deployed)
-Last updated: 2027-01-01 22:35 (+07:00)
+## Current Status: COMPLETE & VERIFIED ON REAL HARDWARE (Public Release Ready)
+Last updated: 2027-01-01 23:57 (+07:00)
 
 ---
 
@@ -23,7 +23,9 @@ Last updated: 2027-01-01 22:35 (+07:00)
   * Flashed to a physical **iPhone 6 Plus (`N56AP`, 16 GB)** via Clean GPT (`disk0s2` = 3.2 GB Apple-native `newfs_hfs` System, `disk0s1` = 12.6 GB Data, `fsck_hfs -n` OK).
   * Booted `minimal` and `full` profiles cleanly to iOS 6.1.4 SpringBoard: Touch (incl. sleep/wake), Wi-Fi (`BCM4345 Barbera`), Bluetooth (`BCM4345B0 Barbera`), Front & Rear Cameras (`IMX237`/`IMX190` Athena ISP), GPU PowerVR GX6450, Cydia, and OpenSSH all verified working.
   * Upgraded `SkeuseFullScreen.dylib` to **v2** (`53,680 B`, `360x640pt @3x` modal `_applicationFrameForInterfaceOrientation:` fix, launch splash scaling, `@3x` keyboard & app layouts + `@3x` artwork/Photos hooks) and deployed via `scripts/11_deploy_ui_fix_n56.sh --ramdisk` alongside PEM OpenSSH host keys.
-  * Consolidated all workflows into `./ios6-6plus.sh` and pushed private GitHub repo `akhoa1410/ios6-6plus`.
+- **Packaging & Public GitHub Release — COMPLETE:**
+  * Unified all setup, build, flash, boot, UI hotfix, and debugging workflows into `./ios6-6plus.sh` (including automated 4-IPSW downloader `download-ipsw`, automatic `N56AP` IM4M generator `fetch-im4m`, and automatic `Legacy-iOS-Kit` Linux x86_64 tool discovery).
+  * Published clean English public repository at `https://github.com/akhoa1410/ios6-6plus` (`GPL-2.0-or-later`, zero Apple blobs/keys/personal paths).
 
 ---
 
