@@ -601,8 +601,109 @@ def build_skeuse_fullscreen(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
     for nm in ("skeuse_wallpaper_heal.m", "skeuse_respring.m"):
         shutil.copy2(SKEUSE_TOOLS / nm, src_dir / nm)
 
+    # 6. SpringBoard instant app-uninstall fix (adapted from Skeuse skeuse_sbfix.c):
+    # Tapping the 'X' delete badge calls LBGetApplicationDocumentUsageInformation() in
+    # Librarian.framework and blocks SpringBoard's main thread on a semaphore waiting for ubd
+    # (which never replies on no-SEP iOS 10 XNU, freezing SpringBoard while icons keep jiggling).
+    # Patch SpringBoard's lazy/non-lazy import pointers so the completion block fires immediately.
+    (src_dir / "n56_uninstall_fix.c").write_text(
+        """#include <stdint.h>
+#include <string.h>
+#include <dlfcn.h>
+#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
+#include <mach-o/nlist.h>
+
+extern const char *getprogname(void);
+
+struct n56_lb_block {
+    void *isa;
+    int flags;
+    int reserved;
+    void (*invoke)(void *, void *, void *);
+};
+
+static void n56_LBGetApplicationDocumentUsageInformation(void *app, void *queue, void *block) {
+    (void)app;
+    (void)queue;
+    if (block) {
+        struct n56_lb_block *b = (struct n56_lb_block *)block;
+        if (b->invoke) b->invoke(block, (void *)0, (void *)0);
+    }
+}
+
+static int n56_LBAppInfoFalse(void *info) {
+    (void)info;
+    return 0;
+}
+
+__attribute__((constructor))
+static void n56_install_uninstall_fix(void) {
+    const char *proc = getprogname();
+    if (!proc || strcmp(proc, "SpringBoard") != 0) return;
+
+    const struct mach_header *(*fn_hdr)(uint32_t) =
+        (const struct mach_header *(*)(uint32_t))dlsym(RTLD_DEFAULT, "_dyld_get_image_header");
+    intptr_t (*fn_slide)(uint32_t) =
+        (intptr_t (*)(uint32_t))dlsym(RTLD_DEFAULT, "_dyld_get_image_vmaddr_slide");
+    if (!fn_hdr || !fn_slide) return;
+
+    const struct mach_header *mh = fn_hdr(0);
+    intptr_t slide = fn_slide(0);
+    if (!mh || mh->magic != MH_MAGIC) return;
+
+    const struct segment_command *linkedit = (const struct segment_command *)0;
+    const struct segment_command *data_seg = (const struct segment_command *)0;
+    const struct symtab_command *symtab = (const struct symtab_command *)0;
+    const struct dysymtab_command *dysymtab = (const struct dysymtab_command *)0;
+
+    const uint8_t *p = (const uint8_t *)(mh + 1);
+    for (uint32_t i = 0; i < mh->ncmds; i++) {
+        const struct load_command *lc = (const struct load_command *)p;
+        if (lc->cmd == LC_SEGMENT) {
+            const struct segment_command *sg = (const struct segment_command *)lc;
+            if (!strcmp(sg->segname, SEG_LINKEDIT)) linkedit = sg;
+            else if (!strcmp(sg->segname, SEG_DATA)) data_seg = sg;
+        } else if (lc->cmd == LC_SYMTAB) {
+            symtab = (const struct symtab_command *)lc;
+        } else if (lc->cmd == LC_DYSYMTAB) {
+            dysymtab = (const struct dysymtab_command *)lc;
+        }
+        p += lc->cmdsize;
+    }
+    if (!linkedit || !data_seg || !symtab || !dysymtab) return;
+
+    uintptr_t le_base = (uintptr_t)slide + linkedit->vmaddr - linkedit->fileoff;
+    const struct nlist *syms = (const struct nlist *)(le_base + symtab->symoff);
+    const char *strs = (const char *)(le_base + symtab->stroff);
+    const uint32_t *ind = (const uint32_t *)(le_base + dysymtab->indirectsymoff);
+
+    const struct section *sects = (const struct section *)(data_seg + 1);
+    for (uint32_t i = 0; i < data_seg->nsects; i++) {
+        uint32_t t = sects[i].flags & SECTION_TYPE;
+        if (t != S_LAZY_SYMBOL_POINTERS && t != S_NON_LAZY_SYMBOL_POINTERS) continue;
+        void **ptrs = (void **)((uintptr_t)slide + sects[i].addr);
+        uint32_t cnt = sects[i].size / sizeof(void *);
+        uint32_t base = sects[i].reserved1;
+        for (uint32_t j = 0; j < cnt; j++) {
+            uint32_t idx = ind[base + j];
+            if (idx == INDIRECT_SYMBOL_ABS || idx == INDIRECT_SYMBOL_LOCAL || idx >= symtab->nsyms) continue;
+            const char *name = strs + syms[idx].n_un.n_strx;
+            if (!strcmp(name, "_LBGetApplicationDocumentUsageInformation")) {
+                ptrs[j] = (void *)n56_LBGetApplicationDocumentUsageInformation;
+            } else if (!strcmp(name, "_LBApplicationInfoHasLocalChanges") ||
+                       !strcmp(name, "_LBApplicationInfoHasUbiquitousItems")) {
+                ptrs[j] = (void *)n56_LBAppInfoFalse;
+            }
+        }
+    }
+}
+""",
+        encoding="utf-8",
+    )
+
     objs: list[Path] = []
-    for nm in ("n56_screen.c", "n56_keyboard.c", "n56_layout.m", "skeuse_setup_layout.m", "skeuse_wallpaper_heal.m", "skeuse_respring.m"):
+    for nm in ("n56_screen.c", "n56_keyboard.c", "n56_layout.m", "skeuse_setup_layout.m", "skeuse_wallpaper_heal.m", "skeuse_respring.m", "n56_uninstall_fix.c"):
         s = src_dir / nm
         o = tmp / f"fs_{s.stem}.o"
         compile_arm32(s, o, sdk_dir, compat_h)
