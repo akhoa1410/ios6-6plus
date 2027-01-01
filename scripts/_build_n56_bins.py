@@ -1,0 +1,998 @@
+#!/usr/bin/env python3
+"""
+scripts/_build_n56_bins.py
+Bien dich toan bo binary/dylib dac thu cho iPhone 6 Plus (iPhone7,1 / N56AP) tren Linux Mint x86_64:
+- Khong dung bat ky lenh doc quyen macOS nao (xcrun, codesign, plutil, otool).
+- Dung /usr/bin/clang + scripts/_macho32_ld.py (armv7s iOS 6.0) + ld64.lld (arm64 iOS 10.0) + ldid -S.
+- Xac minh moi binary xuat ra bang `lief` (magic, arch, LC_ID_DYLIB / LC_LOAD_DYLINKER, code signature).
+
+San pham tai work/n56_bins/:
+  1. SkeuseFullScreen.dylib       (armv7s, 5.5" 360x640pt @3x cho N56AP + 6 module layout .m)
+  2. SkeuseN56Enhancements.dylib  (armv7s, sbfix/enhancements/maps/music/eagl_queue/panorama)
+  3. SkeuseTorchFix.dylib         (armv7s, fix den flash khi quay video tren mediaserverd)
+  4. libA5sLockbot.dylib          (armv7s, on dinh USB/lockdownd da dich vu)
+  5. libA5sInstall.dylib          (armv7s, cai .ipa 32-bit tu ky qua USB)
+  6. a5s_wifi_link                (armv7s, kiem tra lien ket en0 cho a5s_wifi_dhcp.sh)
+  7. skeuse_tlsd                  (arm64 /usr/lib/dyld64, BearSSL modern TLS 1.2 daemon)
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import lief  # type: ignore
+from _macho32_ld import link_macho32, write_sdk_overlay
+
+CLANG = str(ROOT / "work/tools_bin/clang") if (ROOT / "work/tools_bin/clang").exists() else "clang"
+LD64_LLD = str(ROOT / "work/tools_bin/ld64.lld") if (ROOT / "work/tools_bin/ld64.lld").exists() else "ld64.lld"
+def _find_ldid() -> str | None:
+    for cand in (ROOT / "work/tools_bin/ldid", Path("/usr/bin/ldid"), Path("/usr/local/bin/ldid")):
+        if cand.exists() and os.access(cand, os.X_OK):
+            return str(cand)
+    p = shutil.which("ldid")
+    return p if p and os.access(p, os.X_OK) else None
+
+
+LDID = _find_ldid()
+
+
+def adhoc_sign_macho(path: Path, identifier: str | None = None, entitlements: bytes | None = None) -> None:
+    """Ky ad-hoc Mach-O (32-bit hoac 64-bit) bang ldid neu co, nguoc lai tao SuperBlob LC_CODE_SIGNATURE chuan SHA1+SHA256."""
+    if LDID:
+        if entitlements:
+            with tempfile.NamedTemporaryFile(delete=False) as tf:
+                tf.write(entitlements)
+                ent_path = tf.name
+            try:
+                run([LDID, f"-S{ent_path}", str(path)])
+            finally:
+                os.unlink(ent_path)
+        else:
+            run([LDID, "-S", str(path)])
+        return
+
+    # Pure-Python Apple ad-hoc signer (CSMAGIC_EMBEDDED_SIGNATURE + SHA1 & SHA256 CodeDirectory)
+    b = bytearray(path.read_bytes())
+    magic = struct.unpack_from("<I", b, 0)[0]
+    if magic == 0xFEEDFACE:
+        is64, hdr_sz, seg_cmd = False, 28, 0x1
+    elif magic == 0xFEEDFACF:
+        is64, hdr_sz, seg_cmd = True, 32, 0x19
+    else:
+        raise RuntimeError(f"adhoc_sign_macho: unsupported magic 0x{magic:08x}")
+
+    ncmds, sizeofcmds = struct.unpack_from("<II", b, 16)
+    off = hdr_sz
+    linkedit_off = None
+    cs_cmd_off = None
+    min_sect_off = len(b)
+    for _ in range(ncmds):
+        cmd, sz = struct.unpack_from("<II", b, off)
+        if cmd == seg_cmd:
+            segname = bytes(b[off + 8 : off + 24]).split(b"\0", 1)[0]
+            if segname == b"__LINKEDIT":
+                linkedit_off = off
+            else:
+                nsects = struct.unpack_from("<I", b, off + (64 if is64 else 48))[0]
+                s_off = off + (72 if is64 else 56)
+                s_sz = 80 if is64 else 68
+                for _i in range(nsects):
+                    fo = struct.unpack_from("<I", b, s_off + (48 if is64 else 40))[0]
+                    if fo > 0:
+                        min_sect_off = min(min_sect_off, fo)
+                    s_off += s_sz
+        elif cmd == 0x1D:  # LC_CODE_SIGNATURE
+            cs_cmd_off = off
+        off += sz
+
+    assert linkedit_off is not None, f"{path}: missing __LINKEDIT"
+    if cs_cmd_off is not None:
+        old_dataoff = struct.unpack_from("<I", b, cs_cmd_off + 8)[0]
+        del b[old_dataoff:]
+    code_limit = (len(b) + 15) & ~15
+    if len(b) < code_limit:
+        b.extend(b"\0" * (code_limit - len(b)))
+
+    ident = (identifier or path.name).encode("utf-8") + b"\0"
+    page_shift = 12
+    page_size = 1 << page_shift
+    n_code_slots = (code_limit + page_size - 1) // page_size
+
+    def make_cd(hash_type: int, hash_len: int, hash_fn, ent_hash: bytes | None) -> bytes:
+        n_special = 5 if ent_hash else 0
+        cd_hdr_sz = 44  # version 0x20001
+        ident_off = cd_hdr_sz
+        hash_off = ident_off + len(ident) + n_special * hash_len
+        hashes = bytearray()
+        if n_special:
+            # slots -5 (entitlements), -4, -3, -2, -1
+            hashes.extend(ent_hash)
+            hashes.extend(b"\0" * (4 * hash_len))
+        for i in range(n_code_slots):
+            chunk = bytes(b[i * page_size : min((i + 1) * page_size, code_limit)])
+            hashes.extend(hash_fn(chunk).digest())
+        cd_len = cd_hdr_sz + len(ident) + len(hashes)
+        hdr = struct.pack(
+            ">IIIIIIIIIBBBBII",
+            0xFADE0C02,  # CSMAGIC_CODEDIRECTORY
+            cd_len,
+            0x00020001,  # version
+            0x00000002,  # CS_ADHOC
+            hash_off,
+            ident_off,
+            n_special,
+            n_code_slots,
+            code_limit,
+            hash_len,
+            hash_type,
+            0,           # platform
+            page_shift,
+            0,           # spare2
+            0,           # scatterOffset
+        )
+        return hdr + ident + bytes(hashes)
+
+    ent_blob = None
+    ent_sha1 = ent_sha256 = None
+    if entitlements:
+        ent_blob = struct.pack(">II", 0xFADE7171, 8 + len(entitlements)) + entitlements
+        ent_sha1 = hashlib.sha1(ent_blob).digest()
+        ent_sha256 = hashlib.sha256(ent_blob).digest()
+
+    cd1 = make_cd(1, 20, hashlib.sha1, ent_sha1)
+    cd2 = make_cd(2, 32, hashlib.sha256, ent_sha256)
+    blobs = [(0, cd1), (0x1000, cd2)]
+    if ent_blob:
+        blobs.append((5, ent_blob))
+
+    sb_hdr_sz = 12 + 8 * len(blobs)
+    sb_len = sb_hdr_sz + sum(len(x) for _, x in blobs)
+    sb = bytearray(struct.pack(">III", 0xFADE0CC0, sb_len, len(blobs)))
+    cur = sb_hdr_sz
+    for slot_type, data in blobs:
+        sb.extend(struct.pack(">II", slot_type, cur))
+        cur += len(data)
+    for _, data in blobs:
+        sb.extend(data)
+    if len(sb) % 16:
+        sb.extend(b"\0" * (16 - len(sb) % 16))
+
+    # Update or append LC_CODE_SIGNATURE
+    if cs_cmd_off is None:
+        if hdr_sz + sizeofcmds + 16 > min_sect_off:
+            raise RuntimeError(f"{path}: no header padding for LC_CODE_SIGNATURE")
+        cs_cmd_off = hdr_sz + sizeofcmds
+        struct.pack_into("<IIII", b, cs_cmd_off, 0x1D, 16, code_limit, len(sb))
+        struct.pack_into("<II", b, 16, ncmds + 1, sizeofcmds + 16)
+    else:
+        struct.pack_into("<II", b, cs_cmd_off + 8, code_limit, len(sb))
+
+    # Update __LINKEDIT filesize & vmsize
+    if is64:
+        le_fileoff = struct.unpack_from("<Q", b, linkedit_off + 40)[0]
+        new_fsz = (code_limit + len(sb)) - le_fileoff
+        new_vsz = (new_fsz + 0x3FFF) & ~0x3FFF
+        struct.pack_into("<Q", b, linkedit_off + 32, new_vsz)
+        struct.pack_into("<Q", b, linkedit_off + 48, new_fsz)
+    else:
+        le_fileoff = struct.unpack_from("<I", b, linkedit_off + 32)[0]
+        new_fsz = (code_limit + len(sb)) - le_fileoff
+        new_vsz = (new_fsz + 0xFFF) & ~0xFFF
+        struct.pack_into("<I", b, linkedit_off + 28, new_vsz)
+        struct.pack_into("<I", b, linkedit_off + 36, new_fsz)
+
+    # Re-compute CD hashes now that Mach-O header & __LINKEDIT are finalized
+    cd1 = make_cd(1, 20, hashlib.sha1, ent_sha1)
+    cd2 = make_cd(2, 32, hashlib.sha256, ent_sha256)
+    blobs = [(0, cd1), (0x1000, cd2)]
+    if ent_blob:
+        blobs.append((5, ent_blob))
+    sb = bytearray(struct.pack(">III", 0xFADE0CC0, sb_len, len(blobs)))
+    cur = sb_hdr_sz
+    for slot_type, data in blobs:
+        sb.extend(struct.pack(">II", slot_type, cur))
+        cur += len(data)
+    for _, data in blobs:
+        sb.extend(data)
+    if len(sb) % 16:
+        sb.extend(b"\0" * (16 - len(sb) % 16))
+
+    b.extend(sb)
+    path.write_bytes(b)
+
+SKEUSE_TOOLS = ROOT / "repos/Skeuse/tools"
+SKEUSE_ONDEV = SKEUSE_TOOLS / "ondevice"
+SKEUSE_TBD = SKEUSE_TOOLS / "compat_tbd"
+DS_TWEAK = ROOT / "repos/DoubleSix/tweak"
+A5S_DEV = ROOT / "repos/ios6-iphone5s/device"
+OUT_DIR = ROOT / "work/n56_bins"
+
+
+def run(cmd: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess:
+    r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(
+            f"Command failed ({r.returncode}): {' '.join(cmd)}\n"
+            f"STDOUT:\n{r.stdout}\nSTDERR:\n{r.stderr}"
+        )
+    return r
+
+
+def clang_resource_inc() -> str:
+    r = run([CLANG, "-print-resource-dir"])
+    return str(Path(r.stdout.strip()) / "include")
+
+
+def compile_arm32(
+    src: Path,
+    obj: Path,
+    sdk_dir: Path,
+    compat_h: Path,
+    extra_flags: list[str] | None = None,
+) -> None:
+    cmd = [
+        CLANG,
+        "-target", "armv7s-apple-ios6.0",
+        "-marm",
+        "-O1",
+        "-fno-stack-protector",
+        "-fno-builtin",
+        "-D_FORTIFY_SOURCE=0",
+        "-nostdinc",
+        "-isystem", str(sdk_dir),
+        "-isystem", str(ROOT / "repos/n0ir/tools/sdk"),
+        "-isystem", clang_resource_inc(),
+        "-include", str(compat_h),
+        "-Wno-everything",
+    ]
+    if src.suffix == ".m":
+        cmd += ["-fobjc-runtime=ios-6.0.0", "-fno-objc-arc"]
+    if extra_flags:
+        cmd += extra_flags
+    cmd += ["-c", str(src), "-o", str(obj)]
+    run(cmd)
+
+
+def patch_dyld64(path: Path) -> None:
+    b = bytearray(path.read_bytes())
+    assert struct.unpack_from("<I", b, 0)[0] == 0xFEEDFACF, f"{path}: not arm64 Mach-O"
+    ncmds = struct.unpack_from("<I", b, 16)[0]
+    off = 32
+    found = 0
+    for _ in range(ncmds):
+        cmd, sz = struct.unpack_from("<II", b, off)
+        if cmd == 0xE:  # LC_LOAD_DYLINKER
+            no = struct.unpack_from("<I", b, off + 8)[0]
+            cur = bytes(b[off + no : off + no + 14])
+            if cur == b"/usr/lib/dyld\0":
+                b[off + no : off + sz] = b"/usr/lib/dyld64\0".ljust(sz - no, b"\0")
+                found += 1
+            elif bytes(b[off + no : off + no + 16]) == b"/usr/lib/dyld64\0":
+                found += 1
+        off += sz
+    if found != 1:
+        raise RuntimeError(f"{path}: LC_LOAD_DYLINKER patch failed (found={found})")
+    path.write_bytes(b)
+
+
+def ensure_extra_headers(sdk_dir: Path) -> None:
+    """Bo sung cac header toi thieu cho Objective-C layout (.m) va a5s_wifi_link/skeuse_tlsd."""
+    inc = sdk_dir
+
+    # Foundation/Foundation.h + UIKit/UIKit.h + CoreGraphics/CoreGraphics.h stubs (cho .m)
+    for sub in ("Foundation", "UIKit", "CoreGraphics", "QuartzCore", "objc", "sys", "net", "arpa", "netinet"):
+        (inc / sub).mkdir(parents=True, exist_ok=True)
+
+    # Bo sung sys/sysctl.h & sys/ioctl.h & net/if.h & sys/un.h & poll.h & netdb.h & arpa/inet.h & netinet/in.h
+    if not (inc / "sys/event.h").exists():
+        (inc / "sys/event.h").write_text(
+            "#pragma once\n#include <stdint.h>\n#include <stddef.h>\n"
+            "struct kevent { uintptr_t ident; int16_t filter; uint16_t flags; uint32_t fflags; intptr_t data; void *udata; };\n"
+            "#define EV_ADD 0x0001\n#define EV_CLEAR 0x0020\n"
+            "#define EV_SET(kevp, a, b, c, d, e, f) do { struct kevent *_k = (kevp); _k->ident = (a); _k->filter = (b); _k->flags = (c); _k->fflags = (d); _k->data = (e); _k->udata = (f); } while (0)\n"
+            "int kqueue(void);\n"
+            "int kevent(int, const struct kevent *, int, struct kevent *, int, const struct timespec *);\n",
+            encoding="utf-8",
+        )
+    if not (inc / "math.h").exists():
+        (inc / "math.h").write_text(
+            "#pragma once\nfloat rintf(float);\nfloat floorf(float);\nfloat ceilf(float);\nfloat roundf(float);\n",
+            encoding="utf-8",
+        )
+    if not (inc / "glob.h").exists():
+        (inc / "glob.h").write_text(
+            "#pragma once\n#include <stddef.h>\n"
+            "typedef struct { size_t gl_pathc; int gl_matchc; size_t gl_offs; int gl_flags; char **gl_pathv; "
+            "int (*gl_errfunc)(const char *, int); void (*gl_closedir)(void *); struct dirent *(*gl_readdir)(void *); "
+            "void *(*gl_opendir)(const char *); int (*gl_lstat)(const char *, void *); int (*gl_stat)(const char *, void *); } glob_t;\n"
+            "#define GLOB_NOSORT 0x0020\n#define GLOB_NOCHECK 0x0010\n#define GLOB_ERR 0x0001\n#define GLOB_BRACE 0x0080\n#define GLOB_NOMATCH (-3)\n"
+            "int glob(const char *, int, int (*)(const char *, int), glob_t *);\n"
+            "void globfree(glob_t *);\n",
+            encoding="utf-8",
+        )
+    if not (inc / "sys/sysctl.h").exists():
+        (inc / "sys/sysctl.h").write_text(
+            "#pragma once\n#include <stddef.h>\n"
+            "int sysctlbyname(const char *, void *, size_t *, void *, size_t);\n",
+            encoding="utf-8",
+        )
+    if not (inc / "sys/ioctl.h").exists():
+        (inc / "sys/ioctl.h").write_text(
+            "#pragma once\n"
+            "#define IOCPARM_MASK 0x1fff\n"
+            "#define IOC_OUT 0x40000000UL\n"
+            "#define IOC_IN  0x80000000UL\n"
+            "#define IOC_INOUT (IOC_IN|IOC_OUT)\n"
+            "#define _IOC(inout,group,num,len) ((unsigned long)((inout) | (((len) & IOCPARM_MASK) << 16) | ((group) << 8) | (num)))\n"
+            "#define _IOWR(g,n,t) _IOC(IOC_INOUT, (g), (n), sizeof(t))\n"
+            "#define _IOR(g,n,t)  _IOC(IOC_OUT, (g), (n), sizeof(t))\n"
+            "#define _IOW(g,n,t)  _IOC(IOC_IN, (g), (n), sizeof(t))\n"
+            "int ioctl(int, unsigned long, ...);\n",
+            encoding="utf-8",
+        )
+    if not (inc / "net/if.h").exists():
+        (inc / "net/if.h").write_text("#pragma once\n#define IFNAMSIZ 16\n", encoding="utf-8")
+    for hdr_rel in ("sys/un.h", "netinet/in.h", "arpa/inet.h", "netdb.h", "strings.h", "limits.h", "inttypes.h"):
+        hp = inc / hdr_rel
+        if not hp.exists():
+            hp.write_text("#pragma once\n#include <darwin.h>\n", encoding="utf-8")
+    # Ensure sockaddr_in / netdb / poll / signal / limits macros if darwin.h omits any
+    (inc / "limits.h").write_text(
+        "#pragma once\n#include <darwin.h>\n"
+        "#ifndef CHAR_BIT\n#define CHAR_BIT 8\n#endif\n"
+        "#ifndef INT_MAX\n#define INT_MAX 2147483647\n#define INT_MIN (-2147483647 - 1)\n#define UINT_MAX 4294967295U\n#endif\n"
+        "#ifndef PATH_MAX\n#define PATH_MAX 1024\n#endif\n",
+        encoding="utf-8",
+    )
+    (inc / "inttypes.h").write_text(
+        "#pragma once\n#include <stdint.h>\n"
+        "#define PRIu64 \"llu\"\n#define PRIx64 \"llx\"\n#define PRId64 \"lld\"\n",
+        encoding="utf-8",
+    )
+    if not (inc / "objc/runtime.h").exists():
+        (inc / "objc/runtime.h").write_text(
+            "#pragma once\n#include <stddef.h>\n#include <stdint.h>\n"
+            "typedef struct objc_class *Class;\n"
+            "typedef struct objc_object *id;\n"
+            "typedef struct objc_selector *SEL;\n"
+            "typedef struct objc_method *Method;\n"
+            "typedef struct objc_ivar *Ivar;\n"
+            "typedef id (*IMP)(id, SEL, ...);\n"
+            "typedef signed char BOOL;\n"
+            "#ifndef YES\n#define YES ((BOOL)1)\n#define NO ((BOOL)0)\n#endif\n"
+            "#ifndef nil\n#define nil ((id)0)\n#endif\n"
+            "#ifndef Nil\n#define Nil ((Class)0)\n#endif\n"
+            "Class objc_getClass(const char *name);\n"
+            "Class object_getClass(id obj);\n"
+            "const char *class_getName(Class cls);\n"
+            "const char *object_getClassName(id obj);\n"
+            "SEL sel_registerName(const char *str);\n"
+            "const char *sel_getName(SEL sel);\n"
+            "Method class_getInstanceMethod(Class cls, SEL name);\n"
+            "Method class_getClassMethod(Class cls, SEL name);\n"
+            "IMP method_getImplementation(Method m);\n"
+            "IMP method_setImplementation(Method m, IMP imp);\n"
+            "void method_exchangeImplementations(Method m1, Method m2);\n"
+            "const char *method_getTypeEncoding(Method m);\n"
+            "BOOL class_addMethod(Class cls, SEL name, IMP imp, const char *types);\n"
+            "IMP class_replaceMethod(Class cls, SEL name, IMP imp, const char *types);\n"
+            "Ivar class_getInstanceVariable(Class cls, const char *name);\n"
+            "Ivar object_getInstanceVariable(id obj, const char *name, void **outValue);\n"
+            "ptrdiff_t ivar_getOffset(Ivar v);\n"
+            "id objc_getAssociatedObject(id object, const void *key);\n"
+            "void objc_setAssociatedObject(id object, const void *key, id value, uintptr_t policy);\n"
+            "enum { OBJC_ASSOCIATION_ASSIGN = 0, OBJC_ASSOCIATION_RETAIN_NONATOMIC = 1, OBJC_ASSOCIATION_COPY_NONATOMIC = 3, OBJC_ASSOCIATION_RETAIN = 01401, OBJC_ASSOCIATION_COPY = 01403 };\n",
+            encoding="utf-8",
+        )
+    if not (inc / "objc/message.h").exists():
+        (inc / "objc/message.h").write_text(
+            "#pragma once\n#include <objc/runtime.h>\n"
+            "id objc_msgSend(id self, SEL op, ...);\n"
+            "void objc_msgSend_stret(void *stretAddr, id self, SEL op, ...);\n"
+            "struct objc_super { id receiver; Class super_class; };\n"
+            "id objc_msgSendSuper(struct objc_super *super, SEL op, ...);\n",
+            encoding="utf-8",
+        )
+    if not (inc / "CoreGraphics/CoreGraphics.h").exists():
+        (inc / "CoreGraphics/CoreGraphics.h").write_text(
+            "#pragma once\n#include <stddef.h>\n#include <stdint.h>\n"
+            "typedef float CGFloat;\n"
+            "typedef struct CGPoint { CGFloat x; CGFloat y; } CGPoint;\n"
+            "typedef struct CGSize { CGFloat width; CGFloat height; } CGSize;\n"
+            "typedef struct CGRect { CGPoint origin; CGSize size; } CGRect;\n"
+            "typedef struct CGAffineTransform { CGFloat a, b, c, d, tx, ty; } CGAffineTransform;\n"
+            "typedef struct CGImage *CGImageRef;\n"
+            "typedef struct CGContext *CGContextRef;\n"
+            "typedef struct CGColorSpace *CGColorSpaceRef;\n"
+            "typedef struct CGDataProvider *CGDataProviderRef;\n"
+            "static inline CGRect CGRectMake(CGFloat x, CGFloat y, CGFloat w, CGFloat h) { CGRect r = {{x, y}, {w, h}}; return r; }\n"
+            "static inline CGPoint CGPointMake(CGFloat x, CGFloat y) { CGPoint p = {x, y}; return p; }\n"
+            "static inline CGSize CGSizeMake(CGFloat w, CGFloat h) { CGSize s = {w, h}; return s; }\n"
+            "extern const CGRect CGRectZero;\n"
+            "extern const CGAffineTransform CGAffineTransformIdentity;\n"
+            "CGAffineTransform CGAffineTransformMakeScale(CGFloat sx, CGFloat sy);\n"
+            "CGAffineTransform CGAffineTransformMakeTranslation(CGFloat tx, CGFloat ty);\n"
+            "CGAffineTransform CGAffineTransformConcat(CGAffineTransform t1, CGAffineTransform t2);\n"
+            "size_t CGImageGetWidth(CGImageRef);\n"
+            "size_t CGImageGetHeight(CGImageRef);\n"
+            "size_t CGImageGetBytesPerRow(CGImageRef);\n"
+            "CGImageRef CGImageCreate(size_t, size_t, size_t, size_t, size_t, CGColorSpaceRef, uint32_t, CGDataProviderRef, const CGFloat *, _Bool, int);\n"
+            "void CGImageRelease(CGImageRef);\n"
+            "CGImageRef CGImageRetain(CGImageRef);\n",
+            encoding="utf-8",
+        )
+    if not (inc / "Foundation/Foundation.h").exists():
+        (inc / "Foundation/Foundation.h").write_text(
+            "#pragma once\n#include <objc/runtime.h>\n#include <objc/message.h>\n#include <CoreFoundation/CoreFoundation.h>\n#include <CoreGraphics/CoreGraphics.h>\n"
+            "typedef int NSInteger;\ntypedef unsigned int NSUInteger;\ntypedef double NSTimeInterval;\n"
+            "typedef struct _NSRange { NSUInteger location; NSUInteger length; } NSRange;\n"
+            "@interface NSObject\n"
+            "+ (id)alloc;\n+ (Class)class;\n- (id)init;\n- (id)retain;\n- (oneway void)release;\n- (id)autorelease;\n"
+            "- (BOOL)isKindOfClass:(Class)aClass;\n- (BOOL)respondsToSelector:(SEL)aSelector;\n"
+            "- (id)performSelector:(SEL)aSelector;\n- (id)performSelector:(SEL)aSelector withObject:(id)obj;\n"
+            "- (id)valueForKey:(id)key;\n- (void)setValue:(id)val forKey:(id)key;\n"
+            "@end\n"
+            "@interface NSString : NSObject\n"
+            "+ (id)stringWithUTF8String:(const char *)s;\n"
+            "+ (id)stringWithFormat:(NSString *)fmt, ...;\n"
+            "- (const char *)UTF8String;\n"
+            "- (NSUInteger)length;\n"
+            "- (BOOL)isEqualToString:(NSString *)s;\n"
+            "- (BOOL)hasPrefix:(NSString *)s;\n"
+            "- (BOOL)hasSuffix:(NSString *)s;\n"
+            "- (NSRange)rangeOfString:(NSString *)s;\n"
+            "- (NSString *)stringByAppendingString:(NSString *)s;\n"
+            "- (NSString *)stringByAppendingPathComponent:(NSString *)s;\n"
+            "- (NSString *)stringByDeletingPathExtension;\n"
+            "- (NSString *)lastPathComponent;\n"
+            "- (NSString *)pathExtension;\n"
+            "- (NSString *)stringByReplacingOccurrencesOfString:(NSString *)a withString:(NSString *)b;\n"
+            "@end\n"
+            "@interface NSArray : NSObject\n- (NSUInteger)count;\n- (id)objectAtIndex:(NSUInteger)i;\n@end\n"
+            "@interface NSMutableArray : NSArray\n+ (id)array;\n- (void)addObject:(id)obj;\n@end\n"
+            "@interface NSDictionary : NSObject\n- (id)objectForKey:(id)k;\n- (NSUInteger)count;\n@end\n"
+            "@interface NSMutableDictionary : NSDictionary\n+ (id)dictionary;\n- (void)setObject:(id)v forKey:(id)k;\n@end\n"
+            "@interface NSNumber : NSObject\n+ (id)numberWithInt:(int)v;\n+ (id)numberWithFloat:(float)v;\n+ (id)numberWithBool:(BOOL)v;\n- (int)intValue;\n- (float)floatValue;\n- (BOOL)boolValue;\n@end\n"
+            "@interface NSData : NSObject\n+ (id)dataWithContentsOfFile:(NSString *)p;\n- (const void *)bytes;\n- (NSUInteger)length;\n@end\n"
+            "@interface NSBundle : NSObject\n+ (id)mainBundle;\n+ (id)bundleForClass:(Class)c;\n- (NSString *)bundleIdentifier;\n- (NSString *)bundlePath;\n- (NSString *)pathForResource:(NSString *)n ofType:(NSString *)t;\n@end\n"
+            "@interface NSFileManager : NSObject\n+ (id)defaultManager;\n- (BOOL)fileExistsAtPath:(NSString *)p;\n@end\n"
+            "@interface NSNotificationCenter : NSObject\n+ (id)defaultCenter;\n- (void)addObserver:(id)o selector:(SEL)s name:(NSString *)n object:(id)obj;\n@end\n"
+            "@interface NSNotification : NSObject\n- (id)object;\n- (NSDictionary *)userInfo;\n@end\n"
+            "@interface NSUserDefaults : NSObject\n+ (id)standardUserDefaults;\n- (id)objectForKey:(NSString *)k;\n- (BOOL)boolForKey:(NSString *)k;\n@end\n"
+            "@interface NSTimer : NSObject\n+ (id)scheduledTimerWithTimeInterval:(NSTimeInterval)ti target:(id)t selector:(SEL)s userInfo:(id)u repeats:(BOOL)r;\n- (void)invalidate;\n@end\n"
+            "enum { NSNotFound = 0x7fffffff };\n",
+            encoding="utf-8",
+        )
+    if not (inc / "UIKit/UIKit.h").exists():
+        (inc / "UIKit/UIKit.h").write_text(
+            "#pragma once\n#include <Foundation/Foundation.h>\n"
+            "typedef struct UIEdgeInsets { CGFloat top, left, bottom, right; } UIEdgeInsets;\n"
+            "@interface UIView : NSObject\n"
+            "- (CGRect)frame;\n- (void)setFrame:(CGRect)r;\n"
+            "- (CGRect)bounds;\n- (void)setBounds:(CGRect)r;\n"
+            "- (CGPoint)center;\n- (void)setCenter:(CGPoint)c;\n"
+            "- (CGAffineTransform)transform;\n- (void)setTransform:(CGAffineTransform)t;\n"
+            "- (UIView *)superview;\n- (NSArray *)subviews;\n- (id)window;\n- (id)layer;\n"
+            "- (void)setNeedsLayout;\n- (void)layoutIfNeeded;\n- (void)setNeedsDisplay;\n"
+            "- (NSInteger)tag;\n- (void)setTag:(NSInteger)t;\n"
+            "- (BOOL)isHidden;\n- (void)setHidden:(BOOL)h;\n"
+            "- (NSUInteger)autoresizingMask;\n- (void)setAutoresizingMask:(NSUInteger)m;\n"
+            "- (int)contentMode;\n- (void)setContentMode:(int)m;\n"
+            "@end\n"
+            "@interface UIWindow : UIView\n@end\n"
+            "@interface UIImage : NSObject\n"
+            "+ (UIImage *)imageNamed:(NSString *)name;\n"
+            "+ (UIImage *)imageWithCGImage:(CGImageRef)cg scale:(CGFloat)sc orientation:(NSInteger)o;\n"
+            "- (CGSize)size;\n- (CGFloat)scale;\n- (CGImageRef)CGImage;\n- (NSInteger)imageOrientation;\n"
+            "- (void)drawInRect:(CGRect)r;\n"
+            "@end\n"
+            "@interface UIImageView : UIView\n- (UIImage *)image;\n- (void)setImage:(UIImage *)img;\n@end\n"
+            "@interface UIScreen : NSObject\n+ (UIScreen *)mainScreen;\n- (CGRect)bounds;\n- (CGRect)applicationFrame;\n- (CGFloat)scale;\n@end\n"
+            "@interface UIAlertView : UIView\n"
+            "- (id)initWithTitle:(NSString *)t message:(NSString *)m delegate:(id)d cancelButtonTitle:(NSString *)c otherButtonTitles:(NSString *)o, ...;\n"
+            "- (void)show;\n"
+            "@end\n"
+            "void UIGraphicsBeginImageContextWithOptions(CGSize size, BOOL opaque, CGFloat scale);\n"
+            "UIImage *UIGraphicsGetImageFromCurrentImageContext(void);\n"
+            "void UIGraphicsEndImageContext(void);\n",
+            encoding="utf-8",
+        )
+
+
+def build_skeuse_fullscreen(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
+    """Bien dich SkeuseFullScreen.dylib v2 cho N56AP (5.5" 360x640pt @3x):
+    Ket hop DoubleSix full-screen/modal/splash/keyboard/app-layout (port chuan 360x640 @3x)
+    + Skeuse @3x artwork/icon/linen/Photos index-sheet fixes (skeuse_setup_layout.m)
+    + wallpaper_heal + respring.
+    Fix triet de:
+      - Khong bi co nho goc man hinh sau khi dong ban phim / trang modal trong Settings
+        (_applicationFrameForInterfaceOrientation: + _setIsClassic:).
+      - Khong bi chop nho 320x480 luc moi mo app (SBApplication launch splash scaling).
+      - Ban phim keo rong 360pt/640pt sac net theo pixel @3x, Dock/LockBar/Safari/Music/Phone/Clock/Weather/Camera deu can chinh.
+    """
+    print("[1/7] Building SkeuseFullScreen.dylib v2 (N56AP 5.5\" 360x640pt @3x + DoubleSix layout/modal/splash fixes)...")
+    src_dir = tmp / "fs_src"
+    src_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Port DoubleSix.c -> n56_screen.c (360x640pt @3x, swizzle bounds + _applicationFrameForInterfaceOrientation: + _setIsClassic: + Enlarged zoom)
+    ds_c = (DS_TWEAK / "DoubleSix.c").read_text(encoding="utf-8")
+    for a, b in (
+        ("float doublesix_w = 375, doublesix_h = 667;", "float doublesix_w = 360, doublesix_h = 640;"),
+        ("*w = 375; *h = 667;", "*w = 360; *h = 640;"),
+        ("*w = size == 2 ? 375 : 320; *h = tall ? (size == 2 ? 667 : 568) : 480 * *w / 320;",
+         "*w = size == 2 ? 360 : 320; *h = tall ? (size == 2 ? 640 : 568) : 480 * *w / 320;"),
+        ("float x = 375 / W, y = H == 568 ? 667 / H : x;", "float x = 360 / W, y = H == 568 ? 640 / H : x;"),
+        ("if (W == 375 && H == 667 &&", "if (W == 360 && H == 640 &&"),
+        ("static void *(*send)(void *, void *);", "static void *(*n56_msgsend)(void *, void *);"),
+        ("((void (*)(void *, void *, Affine))send)", "((void (*)(void *, void *, Affine))n56_msgsend)"),
+        ("send = (void *(*)(void *, void *))dlsym", "n56_msgsend = (void *(*)(void *, void *))dlsym"),
+        ("if (send && send_stret && get_ivar)", "if (n56_msgsend && send_stret && get_ivar)"),
+    ):
+        assert ds_c.count(a) == 1, f"DoubleSix.c anchor missing: {a}"
+        ds_c = ds_c.replace(a, b)
+    # Cung cap helper skeuse_panel_width/height/logf cho cac module Skeuse (.m)
+    ds_c += (
+        "\nfloat skeuse_panel_width(void) { return 360.0f; }\n"
+        "float skeuse_panel_height(void) { return 640.0f; }\n"
+        "void skeuse_logf(const char *msg) { (void)msg; }\n"
+    )
+    (src_dir / "n56_screen.c").write_text(ds_c, encoding="utf-8")
+
+    # 2. Port keyboard.c -> n56_keyboard.c (360x640 @3x pixel snapping)
+    kb_c = (
+        "typedef unsigned long pthread_key_t;\n"
+        "int pthread_key_create(pthread_key_t *, void (*)(void *));\n"
+        "void *pthread_getspecific(pthread_key_t);\n"
+        "int pthread_setspecific(pthread_key_t, const void *);\n"
+    ) + (DS_TWEAK / "keyboard.c").read_text(encoding="utf-8")
+    for a, b in (
+        ("float a = rintf(r->x * z * 2) / 2, b = rintf((r->x + r->w) * z * 2) / 2;",
+         "float a = rintf(r->x * z * 3) / 3, b = rintf((r->x + r->w) * z * 3) / 3;"),
+        ("static float to_uikit(float w) { return w == doublesix_w ? 320 : w == doublesix_h ? 667 : w; }",
+         "static float to_uikit(float w) { return w == doublesix_w ? 320 : w == doublesix_h ? 640 : w; }"),
+    ):
+        assert kb_c.count(a) == 1, f"keyboard.c anchor missing: {a}"
+        kb_c = kb_c.replace(a, b)
+    (src_dir / "n56_keyboard.c").write_text(kb_c, encoding="utf-8")
+
+    # 3. Port layout.m -> n56_layout.m (360x640 @3x, -640h, giu icon 57pt mac dinh sach dep tren 360pt)
+    lay_m = (DS_TWEAK / "layout.m").read_text(encoding="utf-8")
+    for a, b in (
+        ("#define W 375.0f\n#define H 667.0f", "#define W 360.0f\n#define H 640.0f"),
+        ("UIGraphicsBeginImageContextWithOptions(canvas, opaque, 2.0f);",
+         "UIGraphicsBeginImageContextWithOptions(canvas, opaque, 3.0f);"),
+        ('strstr([p UTF8String], "-667h")', 'strstr([p UTF8String], "-640h")'),
+        ('@"-667h"', '@"-640h"'),
+        ("r.origin.x = (int)(r.origin.x * 2 + .5f) / 2.0f; r.size.width = (int)(r.size.width * 2 + .5f) / 2.0f;",
+         "r.origin.x = (int)(r.origin.x * 3 + .5f) / 3.0f; r.size.width = (int)(r.size.width * 3 + .5f) / 3.0f;"),
+        ("if (on || !set) {", "if (on && set) {"),
+        ('real_named = hook("UIImage", @selector(_deviceSpecificImageNamed:), 1, (void *)named); real_named_in = hook("UIImage", @selector(_deviceSpecificImageNamed:inBundle:), 1, (void *)named_in);',
+         'if (strcmp(n, "Setup")) { real_named = hook("UIImage", @selector(_deviceSpecificImageNamed:), 1, (void *)named); real_named_in = hook("UIImage", @selector(_deviceSpecificImageNamed:inBundle:), 1, (void *)named_in); }'),
+        ("extern unsigned long long dispatch_time(unsigned long long, long long); extern const char _dispatch_main_q; extern void dispatch_after_f(unsigned long long, const void *queue, void *, void (*)(void *));",
+         "/* dispatch_time/_dispatch_main_q/dispatch_after_f provided by compat_darwin.h */"),
+        ("extern const char _dispatch_source_type_read, _dispatch_main_q;",
+         "extern const char _dispatch_source_type_read;"),
+    ):
+        assert lay_m.count(a) >= 1, f"layout.m anchor missing: {a}"
+        lay_m = lay_m.replace(a, b)
+    (src_dir / "n56_layout.m").write_text(lay_m, encoding="utf-8")
+
+    # 4. Patch skeuse_setup_layout.m -> them N56 vao hw.model check (giu toan bo fix @3x shared artwork, icon cache, linen -640h-360w, Photos index-sheet)
+    setup_m = (SKEUSE_TOOLS / "skeuse_setup_layout.m").read_text(encoding="utf-8")
+    needle_setup = '(strncmp(model, "N66", 3) && strncmp(model, "N71", 3))'
+    assert setup_m.count(needle_setup) == 1, "N66/N71 check not found in skeuse_setup_layout.m"
+    setup_m = setup_m.replace(
+        needle_setup,
+        '(strncmp(model, "N56", 3) && strncmp(model, "N66", 3) && strncmp(model, "N71", 3))',
+    )
+    (src_dir / "skeuse_setup_layout.m").write_text(setup_m, encoding="utf-8")
+
+    # 5. Copy wallpaper_heal & respring
+    for nm in ("skeuse_wallpaper_heal.m", "skeuse_respring.m"):
+        shutil.copy2(SKEUSE_TOOLS / nm, src_dir / nm)
+
+    objs: list[Path] = []
+    for nm in ("n56_screen.c", "n56_keyboard.c", "n56_layout.m", "skeuse_setup_layout.m", "skeuse_wallpaper_heal.m", "skeuse_respring.m"):
+        s = src_dir / nm
+        o = tmp / f"fs_{s.stem}.o"
+        compile_arm32(s, o, sdk_dir, compat_h)
+        objs.append(o)
+
+    out = OUT_DIR / "SkeuseFullScreen.dylib"
+    link_macho32(
+        objs,
+        out,
+        is_dylib=True,
+        install_name="/Library/MobileSubstrate/DynamicLibraries/SkeuseFullScreen.dylib",
+        tbd_paths=sorted(SKEUSE_TBD.glob("*.tbd")),
+        dynamic_lookup=True,
+        ldid_bin=None,
+    )
+    adhoc_sign_macho(out, "SkeuseFullScreen.dylib")
+    (OUT_DIR / "SkeuseFullScreen.plist").write_text(
+        '{ Filter = { Bundles = ( "com.apple.UIKit" ); }; }\n', encoding="utf-8"
+    )
+    return out
+
+
+def build_n56_enhancements(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
+    """Bien dich SkeuseN56Enhancements.dylib (sbfix + enhancements + eagl_queue + maps + music + panorama + googlemaps + savefield)."""
+    print("[2/7] Building SkeuseN56Enhancements.dylib (A8/iOS6 tweaks without 4.7\" overrides)...")
+    src_dir = tmp / "enh_src"
+    src_dir.mkdir(parents=True, exist_ok=True)
+    t_dir = DS_TWEAK / "skeuse"
+
+    sbfix = (t_dir / "skeuse_sbfix.c").read_text(encoding="utf-8")
+    for a, b in (
+        ('"_MKBGetDeviceLockState"', '"_skeuse_unused"'),
+        ("    hook_passcode_objc();\n}\n\n#if SKEUSE_SIGNIN_TRACE", "}\n\n#if SKEUSE_SIGNIN_TRACE"),
+    ):
+        assert sbfix.count(a) == 1, f"sbfix anchor missing: {a}"
+        sbfix = sbfix.replace(a, b)
+    (src_dir / "skeuse_sbfix.c").write_text(sbfix, encoding="utf-8")
+
+    maps = (t_dir / "skeuse_maps.c").read_text(encoding="utf-8")
+    a_maps = '    if (skeuse_enh_disabled("maps", OFF_PATH)) return;\n'
+    assert maps.count(a_maps) == 1, "maps anchor missing"
+    maps = maps.replace(
+        a_maps,
+        a_maps + '    extern int access(const char *, int); if (!access("/Library/MobileSubstrate/DynamicLibraries/MapsX.dylib", 0)) return;\n',
+    )
+    (src_dir / "skeuse_maps.c").write_text(maps, encoding="utf-8")
+
+    objs: list[Path] = []
+    # sbfix voi getprogname=doublesix_sb_only
+    o_sb = tmp / "enh_sbfix.o"
+    compile_arm32(src_dir / "skeuse_sbfix.c", o_sb, sdk_dir, compat_h, ["-fblocks", "-Dgetprogname=doublesix_sb_only"])
+    objs.append(o_sb)
+
+    plain_list = [
+        src_dir / "skeuse_maps.c",
+        t_dir / "skeuse_enhancements.c",
+        t_dir / "skeuse_eagl_queue.c",
+        t_dir / "skeuse_music.c",
+        DS_TWEAK / "sb_only.c",
+        DS_TWEAK / "googlemaps.c",
+        DS_TWEAK / "panorama.c",
+        DS_TWEAK / "savefield.c",
+    ]
+    for s in plain_list:
+        o = tmp / f"enh_{s.stem}.o"
+        compile_arm32(s, o, sdk_dir, compat_h, ["-fblocks"])
+        objs.append(o)
+
+    out = OUT_DIR / "SkeuseN56Enhancements.dylib"
+    link_macho32(
+        objs,
+        out,
+        is_dylib=True,
+        install_name="/Library/MobileSubstrate/DynamicLibraries/SkeuseN56Enhancements.dylib",
+        tbd_paths=[t_dir / "compat_tbd/CoreFoundation.tbd", t_dir / "compat_tbd/libSystem.tbd"],
+        dynamic_lookup=True,
+        ldid_bin=None,
+    )
+    adhoc_sign_macho(out, "SkeuseN56Enhancements.dylib")
+    (OUT_DIR / "SkeuseN56Enhancements.plist").write_text(
+        '{ Filter = { Bundles = ( "com.apple.UIKit" ); }; }\n', encoding="utf-8"
+    )
+    return out
+
+
+def build_torchfix(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
+    print("[3/7] Building SkeuseTorchFix.dylib...")
+    o = tmp / "torchfix.o"
+    compile_arm32(SKEUSE_TOOLS / "skeuse_torchfix.c", o, sdk_dir, compat_h)
+    out = OUT_DIR / "SkeuseTorchFix.dylib"
+    link_macho32(
+        [o],
+        out,
+        is_dylib=True,
+        install_name="/Library/MobileSubstrate/DynamicLibraries/SkeuseTorchFix.dylib",
+        tbd_paths=[SKEUSE_TBD / "libSystem.tbd"],
+        dynamic_lookup=True,
+        ldid_bin=None,
+    )
+    adhoc_sign_macho(out, "SkeuseTorchFix.dylib")
+    (OUT_DIR / "SkeuseTorchFix.plist").write_text(
+        '{ Filter = { Executables = ( "mediaserverd" ); }; }\n', encoding="utf-8"
+    )
+    return out
+
+
+def build_a5s_lockbot(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
+    print("[4/7] Building libA5sLockbot.dylib...")
+    o = tmp / "a5s_lockbot.o"
+    compile_arm32(A5S_DEV / "a5s_lockbot.c", o, sdk_dir, compat_h)
+    out = OUT_DIR / "libA5sLockbot.dylib"
+    link_macho32(
+        [o],
+        out,
+        is_dylib=True,
+        install_name="/usr/lib/libA5sLockbot.dylib",
+        tbd_paths=[SKEUSE_TBD / "libSystem.tbd"],
+        dynamic_lookup=True,
+        ldid_bin=None,
+    )
+    adhoc_sign_macho(out, "libA5sLockbot.dylib")
+    return out
+
+
+def build_a5s_install(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
+    print("[5/7] Building libA5sInstall.dylib...")
+    cert_der = tmp / "a5s_cert.der"
+    run([
+        "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+        "-keyout", "/dev/null",
+        "-subj", "/CN=Installed from your computer (N56AP)",
+        "-days", "9000",
+        "-outform", "DER",
+        "-out", str(cert_der),
+    ])
+    der = cert_der.read_bytes()
+    arr = ", ".join(f"0x{b:02x}" for b in der)
+    (tmp / "a5s_cert.h").write_text(f"static const unsigned char a5s_cert[] = {{ {arr} }};\n", encoding="utf-8")
+
+    libmis_tbd = tmp / "libmis.tbd"
+    libmis_tbd.write_text(
+        "--- !tapi-tbd\n"
+        "tbd-version: 4\n"
+        "targets: [ armv7s-ios ]\n"
+        "install-name: /usr/lib/libmis.dylib\n"
+        "exports:\n"
+        "  - targets: [ armv7s-ios ]\n"
+        "    symbols: [ _MISValidateSignatureAndCopyInfo, _kMISValidationInfoEntitlements, "
+        "_kMISValidationInfoSignerCertificate, _kMISValidationInfoSigningID ]\n"
+        "...\n",
+        encoding="utf-8",
+    )
+
+    o = tmp / "a5s_install.o"
+    compile_arm32(A5S_DEV / "a5s_install.c", o, sdk_dir, compat_h, ["-I", str(tmp)])
+    out = OUT_DIR / "libA5sInstall.dylib"
+    link_macho32(
+        [o],
+        out,
+        is_dylib=True,
+        install_name="/usr/lib/libA5sInstall.dylib",
+        tbd_paths=[libmis_tbd, SKEUSE_TBD / "CoreFoundation.tbd", SKEUSE_TBD / "libSystem.tbd"],
+        dynamic_lookup=True,
+        ldid_bin=None,
+    )
+    adhoc_sign_macho(out, "libA5sInstall.dylib")
+    return out
+
+
+def build_a5s_wifi_link(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
+    print("[6/7] Building a5s_wifi_link...")
+    o = tmp / "a5s_wifi_link.o"
+    compile_arm32(A5S_DEV / "a5s_wifi_link.c", o, sdk_dir, compat_h)
+    out = OUT_DIR / "a5s_wifi_link"
+    link_macho32(
+        [o],
+        out,
+        is_dylib=False,
+        tbd_paths=[SKEUSE_TBD / "libSystem.tbd"],
+        dynamic_lookup=True,
+        ldid_bin=None,
+    )
+    adhoc_sign_macho(out, "a5s_wifi_link")
+    return out
+
+
+def build_skeuse_tlsd(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
+    """Bien dich skeuse_tlsd (arm64 BearSSL, /usr/lib/dyld64) bang clang + ld64.lld."""
+    print("[7/7] Building skeuse_tlsd (arm64 BearSSL -> /usr/lib/dyld64)...")
+    bear_src = SKEUSE_ONDEV / "bearssl/src"
+    bear_inc = SKEUSE_ONDEV / "bearssl/inc"
+    tlsd_dir = tmp / "tlsd_objs"
+    tlsd_dir.mkdir(parents=True, exist_ok=True)
+
+    # Bo sung mot so dinh nghia arm64 Darwin cho skeuse_tlsd.c
+    tlsd_h = tmp / "tlsd_darwin64.h"
+    tlsd_h.write_text(
+        "#pragma once\n"
+        f'#include "{compat_h}"\n'
+        "#include <sys/socket.h>\n"
+        "#include <sys/un.h>\n"
+        "#include <netinet/in.h>\n"
+        "#include <arpa/inet.h>\n"
+        "#include <netdb.h>\n"
+        "#include <poll.h>\n"
+        "#include <strings.h>\n"
+        "#include <limits.h>\n"
+        "#include <signal.h>\n"
+        "#ifndef SIGPIPE\n#define SIGPIPE 13\n#endif\n"
+        "#ifndef SIG_IGN\n#define SIG_IGN ((void (*)(int))1)\n#endif\n"
+        "void (*signal(int, void (*)(int)))(int);\n"
+        "#ifndef SOL_SOCKET\n#define SOL_SOCKET 0xffff\n#endif\n"
+        "#ifndef SO_REUSEADDR\n#define SO_REUSEADDR 0x0004\n#endif\n"
+        "#ifndef SO_RCVTIMEO\n#define SO_RCVTIMEO 0x1006\n#endif\n"
+        "#ifndef SO_SNDTIMEO\n#define SO_SNDTIMEO 0x1005\n#endif\n"
+        "#ifndef SOCK_STREAM\n#define SOCK_STREAM 1\n#endif\n"
+        "#ifndef MSG_NOSIGNAL\n#define MSG_NOSIGNAL 0\n#endif\n"
+        "#ifndef EINTR\n#define EINTR 4\n#endif\n"
+        "#ifndef EAGAIN\n#define EAGAIN 35\n#endif\n"
+        "int setsockopt(int, int, int, const void *, socklen_t);\n"
+        "int bind(int, const struct sockaddr *, socklen_t);\n"
+        "int listen(int, int);\n"
+        "int accept(int, struct sockaddr *, socklen_t *);\n"
+        "int shutdown(int, int);\n"
+        "long strtol(const char *, char **, int);\n"
+        "unsigned long strtoul(const char *, char **, int);\n"
+        "int atoi(const char *);\n"
+        "int isspace(int);\n"
+        "int isdigit(int);\n"
+        "int isxdigit(int);\n"
+        "int tolower(int);\n"
+        "char *strchr(const char *, int);\n"
+        "char *strrchr(const char *, int);\n"
+        "char *strstr(const char *, const char *);\n"
+        "int chmod(const char *, mode_t);\n"
+        "int unlink(const char *);\n"
+        "void *realloc(void *, size_t);\n"
+        "void *calloc(size_t, size_t);\n"
+        "FILE *fopen(const char *, const char *);\n"
+        "size_t fread(void *, size_t, size_t, FILE *);\n"
+        "int fclose(FILE *);\n"
+        "int fseek(FILE *, long, int);\n"
+        "long ftell(FILE *);\n",
+        encoding="utf-8",
+    )
+
+    c_files = sorted(bear_src.rglob("*.c"))
+    objs: list[Path] = []
+    base_cmd = [
+        CLANG,
+        "-target", "arm64-apple-ios10.0",
+        "-fno-stack-protector",
+        "-fno-builtin",
+        "-D_FORTIFY_SOURCE=0",
+        "-nostdinc",
+        "-isystem", str(sdk_dir),
+        "-isystem", str(ROOT / "repos/n0ir/tools/sdk"),
+        "-isystem", clang_resource_inc(),
+        "-include", str(tlsd_h),
+        "-Wno-everything",
+    ]
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _compile_bear(f: Path) -> Path:
+        rel = str(f.relative_to(bear_src)).replace("/", "_")
+        o = tlsd_dir / f"{rel}.o"
+        run(base_cmd + ["-O2", "-I", str(bear_src), "-I", str(bear_inc), "-c", str(f), "-o", str(o)])
+        return o
+
+    with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as ex:
+        objs = list(ex.map(_compile_bear, c_files))
+
+    o_main = tlsd_dir / "skeuse_tlsd.o"
+    run(base_cmd + ["-O1", "-I", str(bear_inc), "-c", str(SKEUSE_ONDEV / "skeuse_tlsd.c"), "-o", str(o_main)])
+    objs.append(o_main)
+
+    # Thu thap toan bo undefined symbols bang lief (khong phu thuoc nm macOS)
+    defined: set[str] = set()
+    undef: set[str] = set()
+    for o in objs:
+        m = lief.MachO.parse(str(o))
+        assert m is not None and len(m) > 0
+        b = m.at(0)
+        for s in b.symbols:
+            rt = int(s.raw_type)
+            if (rt & 0x0E) == 0x0E:  # N_SECT
+                defined.add(s.name)
+            elif (rt & 0x0E) == 0 and (rt & 0x01):
+                if s.value > 0:
+                    defined.add(s.name)
+                else:
+                    undef.add(s.name)
+    need_syms = sorted((undef - defined) | {"dyld_stub_binder"})
+
+    tbd_path = tmp / "libSystem64.tbd"
+    tbd_path.write_text(
+        "--- !tapi-tbd\n"
+        "tbd-version: 4\n"
+        "targets: [ arm64-ios ]\n"
+        "install-name: /usr/lib/libSystem.B.dylib\n"
+        "exports:\n"
+        "  - targets: [ arm64-ios ]\n"
+        "    symbols: [ " + ", ".join(need_syms) + " ]\n"
+        "...\n",
+        encoding="utf-8",
+    )
+
+    out = OUT_DIR / "skeuse_tlsd"
+    run([
+        LD64_LLD,
+        "-arch", "arm64",
+        "-platform_version", "ios", "10.0", "10.0",
+        "-bind_at_load",
+        "-e", "_main",
+        "-o", str(out),
+        *[str(o) for o in objs],
+        str(tbd_path),
+    ])
+    patch_dyld64(out)
+    adhoc_sign_macho(out, "skeuse_tlsd")
+    os.chmod(out, 0o755)
+    return out
+
+
+def verify_binary(path: Path, expect_arch: str, expect_dylib: bool) -> dict:
+    raw = path.read_bytes()
+    magic = struct.unpack_from("<I", raw, 0)[0]
+    want_magic = 0xFEEDFACE if expect_arch == "armv7s" else 0xFEEDFACF
+    if magic != want_magic:
+        raise RuntimeError(f"{path}: bad magic 0x{magic:08x}, want 0x{want_magic:08x}")
+    m = lief.MachO.parse(str(path))
+    if m is None or len(m) == 0:
+        raise RuntimeError(f"{path}: lief failed to parse Mach-O")
+    b = m.at(0)
+    ft = b.header.file_type
+    if expect_dylib and ft != lief.MachO.Header.FILE_TYPE.DYLIB:
+        raise RuntimeError(f"{path}: expected DYLIB, got {ft}")
+    if not expect_dylib and ft != lief.MachO.Header.FILE_TYPE.EXECUTE:
+        raise RuntimeError(f"{path}: expected EXECUTE, got {ft}")
+    if not b.has_code_signature:
+        raise RuntimeError(f"{path}: missing LC_CODE_SIGNATURE (ldid -S failed)")
+    info = {
+        "file": path.name,
+        "arch": expect_arch,
+        "type": "DYLIB" if expect_dylib else "EXECUTE",
+        "size": len(raw),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "has_code_signature": bool(b.has_code_signature),
+        "dylinker": b.dylinker.name if b.has_dylinker else None,
+        "dylib_id": b.dylib_id.name if hasattr(b, "dylib_id") and b.dylib_id else None,
+        "libs": [lib.name for lib in b.libraries],
+    }
+    if expect_arch == "arm64" and not expect_dylib:
+        assert info["dylinker"] == "/usr/lib/dyld64", f"{path}: bad dylinker {info['dylinker']}"
+    print(f"  [OK] {path.name:28s} {expect_arch:6s} {info['type']:7s} {len(raw):8d} B  signed=True")
+    return info
+
+
+def main() -> int:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="n56_build_") as td:
+        tmp = Path(td)
+        sdk_dir, compat_h = write_sdk_overlay(tmp / "sdk_overlay")
+        ensure_extra_headers(sdk_dir)
+        with (sdk_dir / "CoreFoundation/CoreFoundation.h").open("a", encoding="utf-8") as fh:
+            fh.write(
+                "\ntypedef struct __CFNotificationCenter *CFNotificationCenterRef;\n"
+                "typedef void (*CFNotificationCallback)(CFNotificationCenterRef, void *, CFStringRef, const void *, CFDictionaryRef);\n"
+                "typedef CFIndex CFNotificationSuspensionBehavior;\n"
+                "#define CFNotificationSuspensionBehaviorDeliverImmediately 4\n"
+                "CFNotificationCenterRef CFNotificationCenterGetDarwinNotifyCenter(void);\n"
+                "void CFNotificationCenterAddObserver(CFNotificationCenterRef, const void *, CFNotificationCallback, CFStringRef, const void *, CFNotificationSuspensionBehavior);\n"
+            )
+
+        built = [
+            (build_skeuse_fullscreen(tmp, sdk_dir, compat_h), "armv7s", True),
+            (build_n56_enhancements(tmp, sdk_dir, compat_h), "armv7s", True),
+            (build_torchfix(tmp, sdk_dir, compat_h), "armv7s", True),
+            (build_a5s_lockbot(tmp, sdk_dir, compat_h), "armv7s", True),
+            (build_a5s_install(tmp, sdk_dir, compat_h), "armv7s", True),
+            (build_a5s_wifi_link(tmp, sdk_dir, compat_h), "armv7s", False),
+            (build_skeuse_tlsd(tmp, sdk_dir, compat_h), "arm64", False),
+        ]
+
+        print("\n=== Verifying compiled Mach-O binaries with lief ===")
+        manifest = [verify_binary(p, arch, is_dl) for p, arch, is_dl in built]
+        (OUT_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        print(f"\nALL {len(manifest)} N56AP binaries compiled & verified -> {OUT_DIR}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,5 @@
+pyimg4
+capstone
+lief
+keystone-engine
+pycryptodome

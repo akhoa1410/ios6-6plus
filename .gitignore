@@ -1,0 +1,40 @@
+# Internal local agent prompt/rules (kept locally, excluded from GitHub)
+AGENTS.md
+MASTER_PROMPT.md
+
+# Apple firmware, disk images & generated build artifacts (NEVER commit to GitHub)
+ipsw/
+out/
+work/
+logs/
+.venv/
+repos/
+
+# Device-specific keys & SHSH/IM4M tickets (use boot/keys.env.example as template)
+boot/keys.env
+boot/IM4M*
+*.shsh
+*.shsh2
+
+# Binary / archive safety net
+*.ipsw
+*.dmg
+*.dmg.part
+*.img
+*.im4p
+*.img4
+*.raw
+*.deb
+*.tar
+*.tar.gz
+*.tar.xz
+*.bin
+*.o
+*.dylib
+
+# Python / OS noise
+__pycache__/
+*.py[cod]
+.DS_Store
+*.swp
+*~
