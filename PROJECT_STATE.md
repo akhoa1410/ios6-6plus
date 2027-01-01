@@ -1,7 +1,7 @@
 # PROJECT_STATE — iOS 6.1.4 on iPhone 6 Plus (`iPhone7,1` / `N56AP`)
 
 ## Current Status: COMPLETE & VERIFIED ON REAL HARDWARE (Public Release Ready)
-Last updated: 2027-01-02 01:05 (+07:00)
+Last updated: 2027-01-02 01:23 (+07:00)
 
 ---
 
@@ -25,6 +25,7 @@ Last updated: 2027-01-02 01:05 (+07:00)
   * Upgraded `SkeuseFullScreen.dylib` to **v2** (`58,192 B` after `ldid -S`, `360x640pt @3x` modal `_applicationFrameForInterfaceOrientation:` fix, launch splash scaling, `@3x` keyboard & app layouts, `@3x` artwork/Photos hooks, and SpringBoard `LBGetApplicationDocumentUsageInformation` instant app-uninstall fix — verified instant delete popup on real hardware) and deployed via `scripts/11_deploy_ui_fix_n56.sh --ramdisk` alongside PEM OpenSSH host keys.
 - **Packaging & Public GitHub Release — COMPLETE:**
   * Unified all setup, build, flash, boot, UI hotfix, and debugging workflows into `./ios6-6plus.sh` (including automated 4-IPSW downloader `download-ipsw`, automatic `N56AP` IM4M generator `fetch-im4m`, and automatic `Legacy-iOS-Kit` Linux x86_64 tool discovery).
+  * Fixed camera video recording black-screen/audio-only issue by stripping `hdrSupported`, `stabilizationSupported`, and all `SupportedStabilizationMethod=2` (H4ISP Gyro/EIS) keys from `MediaToolbox.framework/N56/AVCaptureSession.plist` in both `scripts/_rootfs_helper_n56.py` and `./ios6-6plus.sh fix-video` — verified working with full H.264 video + audio recording and playback on real hardware.
   * Integrated **Native AppSync v2** directly into `installd` (`work/n56_bins/libA5sInstall.dylib`, interposing `MISValidateSignature` & `MISValidateSignatureAndCopyInfo` for both signed and unsigned/Veteris 32-bit IPAs) + virtual `net.angelxwind.appsyncunified (116.0)` Cydia shim in both `scripts/_rootfs_helper_n56.py` and `./ios6-6plus.sh install-appsync`.
   * Added non-destructive SSH Ramdisk Cydia rescue tool (`scripts/12_rescue_cydia_n56.sh` / `./ios6-6plus.sh rescue`) and verified it on real hardware recovering cleanly from an AppSync Unified black screen without reflashing.
   * Published clean English public repository at `https://github.com/akhoa1410/ios6-6plus` (`GPL-2.0-or-later`, zero Apple blobs/keys/personal paths).

@@ -54,7 +54,7 @@ This toolkit is **hard-locked** to the **iPhone 6 Plus (`iPhone7,1` / `N56AP`)**
 | **Wi-Fi (`BCM4345`)** | Working | Strict whitelist `C-4345__s-B1/*barbera*` (0 `C-4350`/`tempranillo`/`pinotnoir`), `skeuse_wifiloader`, sandbox-free `wifiFirmwareLoaderLegacy`, `a5s_wifi_dhcp.sh`, kernel `apple80211_ios6`. |
 | **Bluetooth (`BCM4345B0`)** | Working | 3 Barbera `.hcd` blobs (`Murata`/`TDK`/`USI`) extracted from 10.2.1 `BlueTool`, `product-id` scripts (`21a4d740953b746cec1360a18c6ad1bcff246dd0`), `libSkeuSEBTFix.dylib`, `doublesix_ble.dylib`. |
 | **Front & Rear Camera + Flash** | Working | Athena ISP (`adc-athena.bin`), `IMX237` (rear 8 MP) & `IMX190` (front) setfiles, `H6ISP.mediacapture`, `SkeuseTorchFix.dylib`, kernel `p29_camera_iosurf_accel`. |
-| **Video Playback & Recording** | Working | `H264H2.videodecoder` (FFmpeg NEON), `H264H2.videoencoder`, `skeuse_vtd` (`arm64` under `/usr/lib/dyld64`). |
+| **Video Playback & Recording** | Working | Hardware H.264 recording via `H264H2.videoencoder` + `skeuse_vtd` (`arm64` under `/usr/lib/dyld64`) with H4ISP EIS/HDR stripped from `MediaToolbox/N56/AVCaptureSession.plist`, and NEON H.264 playback via `H264H2.videodecoder` (FFmpeg). |
 | **Motion Sensors (M8)** | Working | `coremotion-oscar2-iphone7.image`, `SmartIOFirmwareT7000.bin`, `doublesix_oscar`, `CoreLocation`/`CoreMotion`/`locationd` patched to `N56`. |
 | **Audio & Microphone** | Working | `CS42L67` / `CS35L19`, `Library/Audio/Tunings/N56`, `MediaToolbox/N56`, `VirtualAudio` patched to `N56` and ad-hoc re-signed. |
 | **Cydia, Substrate & Modern TLS** | Working | Cydia `1.1.30`, Cydia Substrate `0.9.6301`, `skeuse_tweaks.dylib`, `skeuse_tlsd` (`arm64` BearSSL), updated `TrustStore.sqlite3` & `cacert.pem`, `libA5sLockbot`, and **Native AppSync v2** (`libA5sInstall.dylib` + virtual `net.angelxwind.appsyncunified 116.0` shim for signed/unsigned IPAs & Veteris). |
@@ -379,6 +379,10 @@ Default root password is **`alpine`** (change it with `passwd` after first login
 # Deploy Native AppSync v2 (libA5sInstall.dylib) + virtual net.angelxwind.appsyncunified 116.0
 # shim onto an already-flashed device so Veteris installs cleanly without AppSync conflicts:
 ./ios6-6plus.sh install-appsync
+
+# Patch N56 AVCaptureSession.plist (disable H4ISP EIS/HDR) if upgrading an older flash
+# where recorded videos had audio only and a black screen:
+./ios6-6plus.sh fix-video
 
 # Rescue black screen / bootloop caused by incompatible Cydia tweaks (e.g. AppSync Unified)
 # from SSH Ramdisk WITHOUT reflashing or losing data:

@@ -18,6 +18,7 @@
 #   ./ios6-6plus.sh boot-minimal       # Tethered boot iOS 6.1.4 MINIMAL profile (rescue/bring-up)
 #   ./ios6-6plus.sh ui-fix             # Deploy 5.5" UI v2 + OpenSSH PEM keys (--ramdisk or --host IP)
 #   ./ios6-6plus.sh install-appsync    # Deploy Native AppSync v2 + Cydia shim for Veteris (Ramdisk/Live)
+#   ./ios6-6plus.sh fix-video          # Patch N56 AVCaptureSession.plist (disable H4ISP EIS/HDR) for video recording
 #   ./ios6-6plus.sh rescue             # Diagnose/rescue Cydia black screen via SSH Ramdisk (--inspect/--fix)
 #   ./ios6-6plus.sh logs               # Collect dmesg, syslog, processes, IOReg & 10 latest crash logs
 #   ./ios6-6plus.sh usb-help           # Show Tab 2 (usbmuxd) & Tab 3 (iproxy) helper commands
@@ -342,15 +343,16 @@ menu() {
   8) Flash iOS 6.1.4 to NAND via SSH Ramdisk (ERASES DEVICE!)
   9) Tethered Boot iOS 6.1.4 — FULL profile (default)
  10) Tethered Boot iOS 6.1.4 — MINIMAL profile (rescue / debug)
- 11) Deploy 5.5" UI v2 + OpenSSH PEM keys (ui-fix)
+ 11) Deploy 5.5" UI v2 + instant uninstall + OpenSSH PEM (ui-fix)
  12) Install Native AppSync v2 + Veteris Cydia shim (install-appsync)
- 13) Rescue Cydia black screen / AppSync conflict via Ramdisk (rescue)
- 14) Collect debug logs & 10 latest crash logs (logs)
- 15) Show Tab 2 (usbmuxd) & Tab 3 (iproxy) commands
+ 13) Fix video recording (strip H4ISP EIS/HDR in AVCaptureSession.plist)
+ 14) Rescue Cydia black screen / AppSync conflict via Ramdisk (rescue)
+ 15) Collect debug logs & 10 latest crash logs (logs)
+ 16) Show Tab 2 (usbmuxd) & Tab 3 (iproxy) commands
   0) Exit
 ======================================================================
 EOF
-        read -r -p "Select [0-15]: " choice
+        read -r -p "Select [0-16]: " choice
         case "$choice" in
             1)  cmd_status ;;
             2)  cmd_setup ;;
@@ -370,14 +372,15 @@ EOF
                     bash "$ROOT/scripts/11_deploy_ui_fix_n56.sh"
                 fi ;;
             12) bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --install-appsync ;;
-            13) read -r -p "Mode: [i]nspect, [f]ix AppSync (default), or [a]ll non-stock tweaks? " rm
+            13) bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --fix-video ;;
+            14) read -r -p "Mode: [i]nspect, [f]ix AppSync (default), or [a]ll non-stock tweaks? " rm
                 case "$rm" in
                     i|I) bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --inspect ;;
                     a|A) bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --fix-all ;;
                     *)   bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --fix ;;
                 esac ;;
-            14) bash "$ROOT/scripts/10_collect_debug_logs.sh" ;;
-            15) cmd_usbmux_help ;;
+            15) bash "$ROOT/scripts/10_collect_debug_logs.sh" ;;
+            16) cmd_usbmux_help ;;
             0)  exit 0 ;;
             *)  echo "Invalid selection." ;;
         esac
@@ -398,9 +401,10 @@ case "${1:-}" in
     boot-minimal)     shift; bash "$ROOT/scripts/09_boot_ios6_n56.sh" minimal "$@" ;;
     ui-fix)           shift; bash "$ROOT/scripts/11_deploy_ui_fix_n56.sh" "$@" ;;
     install-appsync)  shift; bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --install-appsync "$@" ;;
+    fix-video)        shift; bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --fix-video "$@" ;;
     rescue)           shift; bash "$ROOT/scripts/12_rescue_cydia_n56.sh" "$@" ;;
     logs)             shift; bash "$ROOT/scripts/10_collect_debug_logs.sh" "$@" ;;
     usb-help)         cmd_usbmux_help ;;
-    -h|--help)        sed -n '2,24p' "$0" ;;
+    -h|--help)        sed -n '2,25p' "$0" ;;
     *)             die "Unknown command: $1 (see ./ios6-6plus.sh --help)" ;;
 esac

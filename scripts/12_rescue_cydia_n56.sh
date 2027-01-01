@@ -33,6 +33,8 @@ while [ $# -gt 0 ]; do
         --fix-all)           MODE="fix-all"; shift ;;
         --restore-dpkg)      MODE="restore-dpkg"; shift ;;
         --install-appsync)   MODE="install-appsync"; shift ;;
+        --check-video)       MODE="check-video"; shift ;;
+        --fix-video)         MODE="fix-video"; shift ;;
         --restore-substrate) RESTORE_SUBSTRATE=1; shift ;;
         --host)              SSH_HOST="$2"; shift 2 ;;
         --port)              SSH_PORT="$2"; shift 2 ;;
@@ -216,6 +218,96 @@ if [ "${MODE}" = "install-appsync" ]; then
         register_native_appsync_dpkg "/var/lib/dpkg/status" "/var/lib/dpkg/info"
         rssh "killall -9 installd 2>/dev/null || true; sync"
         echo "[OK] Native AppSync v2 active! Re-open Cydia and install Veteris directly."
+    fi
+    exit 0
+fi
+
+if [ "${MODE}" = "check-video" ]; then
+    if ! grep -q 'rd=md0' <<<"${BOOTARGS}"; then
+        echo "[FAIL] Boot SSH Ramdisk first (./ios6-6plus.sh ramdisk)." >&2
+        exit 1
+    fi
+    echo "=== [VIDEO DIAG] Mounting ${DATA_B} (/mnt2) & reading H.264 / VTD / DCIM logs ==="
+    rssh "
+/sbin/umount /mnt2 2>/dev/null || true
+/bin/mkdir -p /mnt2
+/sbin/fsck_hfs -fy ${DATA_R} >/dev/null 2>&1 || true
+/sbin/mount_hfs ${DATA_B} /mnt2
+echo '=== 1. skeuse_vtd.trying ==='
+/bin/ls -la /mnt2/mobile/Library/Caches/skeuse_vtd.trying 2>/dev/null || echo '(none)'
+echo '=== 2. skeuse_vtd.log ==='
+/usr/bin/tail -n 40 /mnt2/mobile/Library/Logs/skeuse_vtd.log 2>/dev/null || echo '(no vtd log)'
+echo '=== 3. skeuse_h264enc.log ==='
+/usr/bin/tail -n 40 /mnt2/tmp/skeuse_h264enc.log 2>/dev/null || echo '(no enc log)'
+echo '=== 4. skeuse_h264dec.log ==='
+/usr/bin/tail -n 40 /mnt2/tmp/skeuse_h264dec.log 2>/dev/null || echo '(no dec log)'
+echo '=== 5. Latest DCIM files ==='
+/bin/ls -lht /mnt2/mobile/Media/DCIM/100APPLE/ 2>/dev/null | /usr/bin/head -n 10 || true
+echo '=== 6. skeuse_msd.log ([h6isp] camera events) ==='
+/usr/bin/grep -E '\[h6isp\]|h264|video|err=|FAIL' /mnt2/mobile/Library/Logs/skeuse_msd.log 2>/dev/null | /usr/bin/tail -n 50 || echo '(no h6isp log)'
+echo '=== 7. Latest mediaserverd/vtd/Camera crash logs ==='
+/bin/ls -lt /mnt2/logs/CrashReporter/ /mnt2/mobile/Library/Logs/CrashReporter/ 2>/dev/null | /usr/bin/grep -iE 'media|vtd|cam|photo|video' | /usr/bin/head -n 10 || echo '(none)'
+/sbin/umount /mnt2
+"
+    exit 0
+fi
+
+if [ "${MODE}" = "fix-video" ]; then
+    AVCAP_PATH="/System/Library/Frameworks/MediaToolbox.framework/N56/AVCaptureSession.plist"
+    TMP_VID="$(mktemp -d)"
+    trap 'rm -rf "${TMP_VID:-}"' EXIT
+
+    if grep -q 'rd=md0' <<<"${BOOTARGS}"; then
+        echo "=== [RAMDISK MODE] Patching N56 AVCaptureSession.plist (strip H4ISP EIS & HDR) ==="
+        rssh "set -e; /sbin/umount /mnt2 2>/dev/null || true; /sbin/umount /mnt1 2>/dev/null || true; /bin/mkdir -p /mnt1 /mnt2; /sbin/fsck_hfs -fy ${SYS_R}; /sbin/fsck_hfs -fy ${DATA_R} || true; /sbin/mount_hfs ${SYS_B} /mnt1; /sbin/mount_hfs ${DATA_B} /mnt2"
+        rssh "/bin/cat /mnt1${AVCAP_PATH}" > "${TMP_VID}/in.plist"
+        REMOTE_DST="/mnt1${AVCAP_PATH}"
+    else
+        echo "=== [LIVE MODE] Patching N56 AVCaptureSession.plist (strip H4ISP EIS & HDR) ==="
+        rssh "/bin/cat ${AVCAP_PATH}" > "${TMP_VID}/in.plist"
+        REMOTE_DST="${AVCAP_PATH}"
+    fi
+
+    python3 - "${TMP_VID}/in.plist" "${TMP_VID}/out.plist" <<'PY'
+import pathlib, plistlib, sys
+
+d = plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())
+changed = []
+
+def strip_hdr_and_eis(obj, path=""):
+    if isinstance(obj, dict):
+        for k in list(obj.keys()):
+            if k in ("HDR", "hdrSupported", "stabilizationSupported"):
+                if obj[k] is not False:
+                    changed.append(f"{path}.{k}: {obj[k]} -> False")
+                obj[k] = False
+            elif k == "SupportedStabilizationMethod":
+                changed.append(f"del {path}.{k} (was {obj[k]})")
+                del obj[k]
+            else:
+                strip_hdr_and_eis(obj[k], f"{path}.{k}")
+    elif isinstance(obj, list):
+        for i, item in enumerate(obj):
+            strip_hdr_and_eis(item, f"{path}[{i}]")
+
+strip_hdr_and_eis(d)
+pathlib.Path(sys.argv[2]).write_bytes(plistlib.dumps(d, fmt=plistlib.FMT_BINARY))
+print(f"  [OK] Patched AVCaptureSession.plist ({len(changed)} changes):")
+for c in changed:
+    print(f"    - {c}")
+PY
+
+    cat "${TMP_VID}/out.plist" | rssh "/bin/cat > '${REMOTE_DST}.new' && /bin/chmod 644 '${REMOTE_DST}.new' && /usr/sbin/chown 0:0 '${REMOTE_DST}.new' && /bin/mv -f '${REMOTE_DST}.new' '${REMOTE_DST}'"
+    if grep -q 'rd=md0' <<<"${BOOTARGS}"; then
+        rssh "/bin/rm -f /mnt2/mobile/Library/Caches/skeuse_vtd.trying 2>/dev/null || true; /bin/sync; /sbin/umount /mnt2; /sbin/umount /mnt1; /bin/sync"
+        echo ""
+        echo "=============================================================================="
+        echo " [OK] Video recording EIS/HDR fix applied cleanly!"
+        echo " Enter DFU and boot: ./ios6-6plus.sh boot"
+        echo "=============================================================================="
+    else
+        rssh "/bin/rm -f /private/var/mobile/Library/Caches/skeuse_vtd.trying 2>/dev/null || true; killall -9 mediaserverd 2>/dev/null || true; sync"
+        echo "[OK] Video recording fix applied & mediaserverd restarted!"
     fi
     exit 0
 fi

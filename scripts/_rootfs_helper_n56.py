@@ -815,12 +815,16 @@ def layer3_n56_hardware_firmware(ios6: Path, ios10: Path, dst: Path, owners: dic
 
         def disable_hdr_eis(obj):
             if isinstance(obj, dict):
-                for k, v in list(obj.items()):
-                    if isinstance(k, str) and ("HDR" in k or "EIS" in k or "VideoStabilization" in k):
-                        if isinstance(v, bool):
+                for k in list(obj.keys()):
+                    if k in ("HDR", "hdrSupported", "stabilizationSupported"):
+                        obj[k] = False
+                    elif k == "SupportedStabilizationMethod":
+                        del obj[k]
+                    elif isinstance(k, str) and ("HDR" in k or "EIS" in k or "VideoStabilization" in k):
+                        if isinstance(obj[k], bool):
                             obj[k] = False
                     else:
-                        disable_hdr_eis(v)
+                        disable_hdr_eis(obj[k])
             elif isinstance(obj, list):
                 for item in obj:
                     disable_hdr_eis(item)
