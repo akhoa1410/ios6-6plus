@@ -486,10 +486,12 @@ ios6-6plus/
 ├── ios6-6plus.sh                     # Unified CLI & interactive menu (19 workflows + gui)
 ├── ios6-6plus-gui.sh                 # Native GTK3 + VTE Desktop GUI launcher
 ├── gui/                              # Minimalist Light-only, Bilingual (EN default / VI) GTK3 + 3-tab VTE Desktop App
-│   ├── app.py                        # Main Gtk.ApplicationWindow, HeaderBar (EN/VI toggle) & sidebar navigation
-│   ├── i18n.py                       # Complete English (default) and Vietnamese UI localization (213 keys)
-│   ├── pages.py                      # 6 pages: Overview, Boot & SSH, Setup, Build, Flash, Maintenance/Rescue
-│   ├── terminal_dock.py              # 3-tab embedded light interactive VTE terminals (Main, usbmuxd, iproxy)
+│   ├── app.py                        # Main Gtk.ApplicationWindow, HeaderBar (Guide + EN/VI toggle) & compact sidebar
+│   ├── i18n.py                       # Complete English (default) and Vietnamese UI localization
+│   ├── guide_dialog.py               # Interactive 9-stage step-by-step Beginner Guide window
+│   ├── guide_content.py              # Bilingual zero-to-SpringBoard walkthrough (expected outputs, pitfalls & actions)
+│   ├── pages.py                      # 6 pages: Overview, Boot & SSH, Setup, Build, Flash, Repair
+│   ├── terminal_dock.py              # 3-tab embedded light interactive VTE terminals (Console, usbmuxd, iproxy)
 │   ├── backend.py                    # Read-only workspace, IPSW, keys, artifacts & USB daemon scanner
 │   └── theme.py                      # Clean minimalist Light-only GTK3 CSS stylesheet
 ├── README.md                         # Full technical & step-by-step installation guide

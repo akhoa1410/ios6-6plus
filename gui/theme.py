@@ -11,25 +11,25 @@ headerbar {
     background-image: none;
     border-bottom: 1px solid #d0d7de;
     color: #1f2328;
-    min-height: 44px;
+    min-height: 38px;
     box-shadow: none;
 }
 
 headerbar .title {
     font-weight: 700;
-    font-size: 13px;
+    font-size: 12.5px;
     color: #1f2328;
 }
 
 headerbar .subtitle {
-    font-size: 11px;
+    font-size: 10.5px;
     color: #57606a;
 }
 
 .nav-sidebar {
     background-color: #ffffff;
     border-right: 1px solid #d0d7de;
-    padding: 10px 8px;
+    padding: 6px 6px;
 }
 
 .nav-sidebar list {
@@ -37,11 +37,13 @@ headerbar .subtitle {
 }
 
 .nav-sidebar row {
-    border-radius: 6px;
-    padding: 8px 10px;
-    margin: 2px 2px;
-    color: #1f2328;
+    border-radius: 5px;
+    padding: 6px 9px;
+    margin: 1px 0px;
+    color: #24292f;
     background-color: transparent;
+    font-size: 12px;
+    font-weight: 500;
 }
 
 .nav-sidebar row:selected {
@@ -59,18 +61,18 @@ headerbar .subtitle {
 }
 
 .page-container {
-    padding: 18px 22px;
+    padding: 14px 18px;
     background-color: #f6f8fa;
 }
 
 .page-title {
-    font-size: 18px;
+    font-size: 16px;
     font-weight: 700;
     color: #1f2328;
 }
 
 .page-subtitle {
-    font-size: 12px;
+    font-size: 11.5px;
     color: #57606a;
     margin-bottom: 2px;
 }
@@ -78,40 +80,59 @@ headerbar .subtitle {
 .card {
     background-color: #ffffff;
     border: 1px solid #d0d7de;
-    border-radius: 8px;
-    padding: 14px 16px;
+    border-radius: 7px;
+    padding: 11px 14px;
 }
 
 .card-warn {
     background-color: #fffdf5;
     border: 1px solid #e2c574;
-    border-radius: 8px;
-    padding: 14px 16px;
+    border-radius: 7px;
+    padding: 11px 14px;
 }
 
 .card-danger {
     background-color: #fff8f8;
     border: 1px solid #f0b5b8;
-    border-radius: 8px;
-    padding: 14px 16px;
+    border-radius: 7px;
+    padding: 11px 14px;
+}
+
+.card-info {
+    background-color: #f4f9ff;
+    border: 1px solid #b6e3ff;
+    border-radius: 7px;
+    padding: 11px 14px;
 }
 
 .card-title {
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 700;
     color: #1f2328;
 }
 
 .card-desc {
-    font-size: 12px;
+    font-size: 11.5px;
     color: #57606a;
 }
 
 .hw-footer {
     background-color: #f6f8fa;
     border: 1px solid #d8dee4;
-    border-radius: 6px;
-    padding: 9px 10px;
+    border-radius: 5px;
+    padding: 6px 8px;
+}
+
+.hw-footer-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: #1f2328;
+}
+
+.hw-footer-sub {
+    font-family: monospace;
+    font-size: 10px;
+    color: #57606a;
 }
 
 .badge-ok {
@@ -235,6 +256,23 @@ button.btn-subtle:hover {
     background-color: #eaeef2;
 }
 
+button.btn-guide {
+    background-image: none;
+    background-color: #eaf2ff;
+    color: #0969da;
+    border: 1px solid #b6e3ff;
+    border-radius: 5px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 700;
+    box-shadow: none;
+}
+
+button.btn-guide:hover {
+    background-color: #ddf0ff;
+    border-color: #0969da;
+}
+
 button.lang-btn {
     background-image: none;
     background-color: #f6f8fa;
@@ -274,7 +312,7 @@ entry, combobox button {
 .terminal-toolbar {
     background-color: #f6f8fa;
     border-bottom: 1px solid #d0d7de;
-    padding: 4px 10px;
+    padding: 3px 8px;
 }
 
 notebook > header {
@@ -283,9 +321,9 @@ notebook > header {
 }
 
 notebook > header tab {
-    padding: 5px 12px;
+    padding: 3px 10px;
     color: #57606a;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 600;
 }
 
@@ -293,6 +331,59 @@ notebook > header tab:checked {
     color: #0969da;
     background-color: #ffffff;
     border-bottom: 2px solid #0969da;
+}
+
+.guide-sidebar {
+    background-color: #ffffff;
+    border-right: 1px solid #d0d7de;
+    padding: 8px 6px;
+}
+
+.guide-sidebar list {
+    background-color: #ffffff;
+}
+
+.guide-sidebar row {
+    border-radius: 5px;
+    padding: 7px 9px;
+    margin: 1px 0px;
+    color: #24292f;
+    font-size: 11.5px;
+}
+
+.guide-sidebar row:selected {
+    background-color: #eaf2ff;
+    color: #0969da;
+    font-weight: 700;
+}
+
+.guide-sidebar row:selected label {
+    color: #0969da;
+}
+
+.guide-sidebar row:hover:not(:selected) {
+    background-color: #f3f4f6;
+}
+
+.guide-body {
+    font-size: 12.5px;
+    color: #1f2328;
+}
+
+.guide-code {
+    background-color: #f6f8fa;
+    border: 1px solid #d0d7de;
+    border-radius: 6px;
+    padding: 9px 11px;
+    font-family: monospace;
+    font-size: 11px;
+    color: #24292f;
+}
+
+.guide-footer {
+    background-color: #ffffff;
+    border-top: 1px solid #d0d7de;
+    padding: 8px 14px;
 }
 
 .dfu-timer-big {

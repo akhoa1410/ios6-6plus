@@ -15,6 +15,7 @@ gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from gui.backend import ROOT, WorkspaceStatus, load_gui_prefs, save_gui_prefs, scan_workspace  # noqa: E402
+from gui.guide_dialog import BeginnerGuideWindow  # noqa: E402
 from gui.i18n import tr  # noqa: E402
 from gui.pages import (  # noqa: E402
     BootSshPage,
@@ -51,8 +52,10 @@ class Ios6ToolkitApp(Gtk.Application):
         self._scanning = False
         self._updating_lang_btns = False
         self._last_st: WorkspaceStatus | None = None
+        self._guide_win: BeginnerGuideWindow | None = None
         self._pages: dict[str, Gtk.Widget] = {}
-        self._nav_labels: list[tuple[Gtk.Label, Gtk.Label, str, str]] = []
+        self._nav_rows: dict[str, Gtk.ListBoxRow] = {}
+        self._nav_labels: list[tuple[Gtk.ListBoxRow, Gtk.Label, str, str]] = []
 
     def usb_port(self) -> str:
         return (self.prefs.get("usb_port") or "2222").strip()
@@ -127,7 +130,13 @@ class Ios6ToolkitApp(Gtk.Application):
         self.hdr_usb_badge.get_style_context().add_class("badge-info")
         self.hb.pack_end(self.hdr_usb_badge)
 
-        # Left side of HeaderBar: Quick SSH
+        # Left side of HeaderBar: Beginner Guide + Quick SSH
+        self.btn_guide = Gtk.Button(label=tr(self.lang, "hdr_guide"))
+        self.btn_guide.get_style_context().add_class("btn-guide")
+        self.btn_guide.set_tooltip_text(tr(self.lang, "hdr_guide_tip"))
+        self.btn_guide.connect("clicked", lambda *_: self.open_guide())
+        self.hb.pack_start(self.btn_guide)
+
         self.btn_quick_ssh = Gtk.Button(label=tr(self.lang, "hdr_ssh"))
         self.btn_quick_ssh.get_style_context().add_class("btn-subtle")
         self.btn_quick_ssh.set_tooltip_text(tr(self.lang, "hdr_ssh_tip"))
@@ -136,45 +145,41 @@ class Ios6ToolkitApp(Gtk.Application):
 
         win.set_titlebar(self.hb)
 
-        # Root layout: [Minimalist Sidebar | Paned(Pages / Light TerminalDock)]
+        # Root layout: [Ultra-Compact Sidebar | Paned(Pages / Light TerminalDock)]
         hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         win.add(hbox)
 
-        nav_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        nav_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         nav_col.get_style_context().add_class("nav-sidebar")
-        nav_col.set_size_request(215, -1)
+        nav_col.set_size_request(146, -1)
 
         self.nav_list = Gtk.ListBox()
         self.nav_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         for key, title_key, sub_key in NAV_ITEMS:
             row = Gtk.ListBoxRow()
             row._page_key = key  # type: ignore[attr-defined]
-            rb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            row.set_tooltip_text(tr(self.lang, sub_key))
             l1 = Gtk.Label(label=tr(self.lang, title_key))
             l1.set_xalign(0.0)
-            l2 = Gtk.Label(label=tr(self.lang, sub_key))
-            l2.set_xalign(0.0)
-            l2.get_style_context().add_class("card-desc")
-            rb.pack_start(l1, False, False, 0)
-            rb.pack_start(l2, False, False, 0)
-            row.add(rb)
+            row.add(l1)
             self.nav_list.add(row)
-            self._nav_labels.append((l1, l2, title_key, sub_key))
+            self._nav_rows[key] = row
+            self._nav_labels.append((row, l1, title_key, sub_key))
         self.nav_list.connect("row-selected", self._on_nav_selected)
         nav_col.pack_start(self.nav_list, True, True, 0)
 
-        # Compact hardware target footer
-        hw_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        # Ultra-compact hardware target footer
+        hw_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         hw_box.get_style_context().add_class("hw-footer")
         self.hw_l1 = Gtk.Label(label=tr(self.lang, "hw_lock_title"))
         self.hw_l1.set_xalign(0.0)
-        self.hw_l1.get_style_context().add_class("card-title")
+        self.hw_l1.get_style_context().add_class("hw-footer-title")
         self.hw_l2 = Gtk.Label(label=tr(self.lang, "hw_lock_body"))
         self.hw_l2.set_xalign(0.0)
-        self.hw_l2.get_style_context().add_class("mono")
+        self.hw_l2.get_style_context().add_class("hw-footer-sub")
         hw_box.pack_start(self.hw_l1, False, False, 0)
         hw_box.pack_start(self.hw_l2, False, False, 0)
-        nav_col.pack_end(hw_box, False, False, 4)
+        nav_col.pack_end(hw_box, False, False, 2)
 
         hbox.pack_start(nav_col, False, False, 0)
 
@@ -252,12 +257,14 @@ class Ios6ToolkitApp(Gtk.Application):
         self.hb.set_subtitle(tr(lang, "app_subtitle"))
         self.lang_box.set_tooltip_text(tr(lang, "hdr_lang_tip"))
         self.btn_refresh.set_label(tr(lang, "hdr_refresh"))
+        self.btn_guide.set_label(tr(lang, "hdr_guide"))
+        self.btn_guide.set_tooltip_text(tr(lang, "hdr_guide_tip"))
         self.btn_quick_ssh.set_label(tr(lang, "hdr_ssh"))
         self.btn_quick_ssh.set_tooltip_text(tr(lang, "hdr_ssh_tip"))
 
-        for l1, l2, tkey, skey in self._nav_labels:
+        for row, l1, tkey, skey in self._nav_labels:
             l1.set_text(tr(lang, tkey))
-            l2.set_text(tr(lang, skey))
+            row.set_tooltip_text(tr(lang, skey))
         self.hw_l1.set_text(tr(lang, "hw_lock_title"))
         self.hw_l2.set_text(tr(lang, "hw_lock_body"))
 
@@ -265,11 +272,30 @@ class Ios6ToolkitApp(Gtk.Application):
         for page in self._pages.values():
             if hasattr(page, "set_language"):
                 page.set_language(lang)
+        if self._guide_win is not None:
+            self._guide_win.set_language(lang)
 
         if self._last_st is not None:
             self._update_header_badge(self._last_st)
         else:
             self.hdr_usb_badge.set_text(tr(lang, "hdr_usb_scan"))
+
+    def select_page(self, page_key: str) -> None:
+        row = self._nav_rows.get(page_key)
+        if row is not None:
+            self.nav_list.select_row(row)
+        if page_key in self._pages:
+            self.stack.set_visible_child_name(page_key)
+
+    def open_guide(self, stage_idx: int | None = None) -> None:
+        if self._guide_win is None:
+            self._guide_win = BeginnerGuideWindow(self)
+            self._guide_win.connect("delete-event", lambda w, _e: (w.hide(), True)[1])
+        self._guide_win.set_language(self.lang)
+        if stage_idx is not None:
+            self._guide_win.select_stage(stage_idx)
+        self._guide_win.show_all()
+        self._guide_win.present()
 
     def _on_nav_selected(self, _listbox: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         if row is not None and hasattr(row, "_page_key"):

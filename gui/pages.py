@@ -141,6 +141,18 @@ class DashboardPage(_PageBase):
     def __init__(self, dock: TerminalDock, app_ctx) -> None:
         super().__init__(dock, app_ctx, "p1_title", "p1_sub")
 
+        # Compact Beginner Guide Callout Card
+        cg = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        cg.get_style_context().add_class("card-info")
+        cg_txt = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        cg_txt.pack_start(self._t_lbl("p1_guide_title", "card-title"), False, False, 0)
+        cg_txt.pack_start(self._t_lbl("p1_guide_desc", "card-desc"), False, False, 0)
+        cg.pack_start(cg_txt, True, True, 0)
+        btn_wiz = self._t_btn("btn_open_guide_wizard", lambda *_: app_ctx.open_guide(0), "btn-primary")
+        btn_wiz.set_valign(Gtk.Align.CENTER)
+        cg.pack_end(btn_wiz, False, False, 0)
+        self.body.pack_start(cg, False, False, 0)
+
         # Card 1: Status Grid
         c1, b1 = self._card("p1_c1_title", "p1_c1_desc")
         grid = Gtk.Grid(column_spacing=16, row_spacing=8)
