@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3b9eff"/>
+      <stop offset="100%" stop-color="#0969da"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f8fbff"/>
+      <stop offset="100%" stop-color="#dbeafe"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded square app tile -->
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="url(#bg)"/>
+  <!-- Minimalist iPhone 6 Plus silhouette -->
+  <rect x="36" y="18" width="56" height="92" rx="10" fill="#ffffff" stroke="#084298" stroke-width="2.5"/>
+  <!-- Top speaker -->
+  <rect x="57" y="24" width="14" height="2.6" rx="1.3" fill="#94a3b8"/>
+  <!-- 5.5-inch screen -->
+  <rect x="41" y="31" width="46" height="64" rx="2.5" fill="url(#screen)" stroke="#cbd5e1" stroke-width="1"/>
+  <!-- Classic minimalist "6" glyph -->
+  <text x="64" y="75" text-anchor="middle" font-family="DejaVu Sans, Sans, Arial, sans-serif" font-size="34" font-weight="700" fill="#0969da">6</text>
+  <!-- Home button ring -->
+  <circle cx="64" cy="102.5" r="4.5" fill="none" stroke="#94a3b8" stroke-width="1.8"/>
+</svg>

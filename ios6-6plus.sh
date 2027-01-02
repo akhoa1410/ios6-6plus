@@ -144,6 +144,17 @@ cmd_setup() {
         fi
     fi
 
+    if [ -f "$ROOT/iOS6-6Plus-Toolkit.desktop" ]; then
+        chmod +x "$ROOT/ios6-6plus-gui.sh" "$ROOT/iOS6-6Plus-Toolkit.desktop" 2>/dev/null || true
+        if command -v gio >/dev/null 2>&1; then
+            local dsha
+            dsha="$(sha256sum "$ROOT/iOS6-6Plus-Toolkit.desktop" | awk '{print $1}')"
+            gio set -t string "$ROOT/iOS6-6Plus-Toolkit.desktop" metadata::xfce-exe-checksum "$dsha" 2>/dev/null || true
+            gio set "$ROOT/iOS6-6Plus-Toolkit.desktop" metadata::trusted true 2>/dev/null || true
+        fi
+        ok "Double-click launcher ready: $ROOT/iOS6-6Plus-Toolkit.desktop"
+    fi
+
     if [ ! -f "$ROOT/boot/keys.env" ]; then
         warn "Next: cp boot/keys.env.example boot/keys.env  (and fill in all 5 hex keys)"
     fi

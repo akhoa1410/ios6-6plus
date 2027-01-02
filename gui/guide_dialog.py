@@ -7,6 +7,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, Gtk  # noqa: E402
 
+from gui.backend import ROOT  # noqa: E402
 from gui.guide_content import GUIDE_STEPS, GUIDE_UI  # noqa: E402
 from gui.i18n import tr  # noqa: E402
 
@@ -25,7 +26,14 @@ class BeginnerGuideWindow(Gtk.Window):
         self.set_default_size(900, 660)
         self.set_size_request(760, 520)
         self.set_position(Gtk.WindowPosition.CENTER)
-        self.set_icon_name("help-contents")
+        icon_svg = ROOT / "gui/icon.svg"
+        if icon_svg.is_file():
+            try:
+                self.set_icon_from_file(str(icon_svg))
+            except Exception:
+                self.set_icon_name("help-contents")
+        else:
+            self.set_icon_name("help-contents")
         self.connect("key-press-event", self._on_key_press)
 
         # Clean HeaderBar

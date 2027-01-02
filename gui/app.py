@@ -1,6 +1,7 @@
 """gui/app.py — Minimalist Light-only, Bilingual (EN default / VI) GTK3 + VTE toolkit."""
 from __future__ import annotations
 
+import hashlib
 import os
 import shlex
 import shutil
@@ -95,7 +96,14 @@ class Ios6ToolkitApp(Gtk.Application):
         win.set_default_size(1200, 800)
         win.set_size_request(940, 620)
         win.set_position(Gtk.WindowPosition.CENTER)
-        win.set_icon_name("phone")
+        icon_svg = ROOT / "gui/icon.svg"
+        if icon_svg.is_file():
+            try:
+                win.set_icon_from_file(str(icon_svg))
+            except Exception:
+                win.set_icon_name("phone")
+        else:
+            win.set_icon_name("phone")
         win.connect("destroy", self._on_main_destroy)
         self.window = win
 
@@ -362,28 +370,80 @@ class Ios6ToolkitApp(Gtk.Application):
         port = self.usb_port()
         self.dock.run_main(f"./ios6-6plus.sh ssh localhost {shlex.quote(port)}")
 
-    def install_desktop_shortcut(self) -> None:
-        desktop_dir = Path.home() / "Desktop"
-        if not desktop_dir.is_dir():
-            self.show_toast(tr(self.lang, "toast_no_desktop"))
+    def _trust_desktop_file(self, path: Path) -> None:
+        gio = shutil.which("gio")
+        if not gio or not path.is_file():
             return
-        shortcut = desktop_dir / "ios6-6plus-gui.desktop"
+        try:
+            sha = hashlib.sha256(path.read_bytes()).hexdigest()
+            subprocess.run(
+                [gio, "set", "-t", "string", str(path), "metadata::xfce-exe-checksum", sha],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+            )
+            subprocess.run(
+                [gio, "set", str(path), "metadata::trusted", "true"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+            )
+        except Exception:
+            pass
+
+    def install_desktop_shortcut(self) -> None:
         launcher = ROOT / "ios6-6plus-gui.sh"
+        icon_svg = ROOT / "gui/icon.svg"
+        icon_val = str(icon_svg) if icon_svg.is_file() else "phone"
         content = (
             "[Desktop Entry]\n"
             "Version=1.0\n"
             "Type=Application\n"
             "Name=iOS 6.1.4 Toolkit (iPhone 6 Plus)\n"
+            "GenericName=iOS 6.1.4 N56AP Toolkit\n"
             "Comment=Boot, Flash, Cydia 4KB, OpenSSH & 5.5-inch UI Toolkit for N56AP\n"
             f"Exec={launcher}\n"
             f"Path={ROOT}\n"
-            "Icon=phone\n"
+            f"Icon={icon_val}\n"
             "Terminal=false\n"
-            "Categories=Utility;System;\n"
+            "StartupNotify=true\n"
+            "Categories=Utility;\n"
         )
+        created: list[str] = []
+        # 1. Install in Linux Applications menu (~/.local/share/applications)
+        apps_dir = Path.home() / ".local/share/applications"
+        try:
+            apps_dir.mkdir(parents=True, exist_ok=True)
+            menu_entry = apps_dir / "ios6-6plus-toolkit.desktop"
+            menu_entry.write_text(content, encoding="utf-8")
+            os.chmod(menu_entry, 0o755)
+            self._trust_desktop_file(menu_entry)
+            created.append(str(menu_entry))
+        except OSError:
+            pass
+
+        # 2. Trust the in-folder launcher too
+        folder_entry = ROOT / "iOS6-6Plus-Toolkit.desktop"
+        if folder_entry.is_file():
+            try:
+                os.chmod(folder_entry, 0o755)
+            except OSError:
+                pass
+            self._trust_desktop_file(folder_entry)
+
+        # 3. Install on ~/Desktop if present
+        desktop_dir = Path.home() / "Desktop"
+        if not desktop_dir.is_dir():
+            if created:
+                self.show_toast(tr(self.lang, "toast_shortcut_ok", path=created[0]))
+            else:
+                self.show_toast(tr(self.lang, "toast_no_desktop"))
+            return
+        shortcut = desktop_dir / "iOS6-6Plus-Toolkit.desktop"
         try:
             shortcut.write_text(content, encoding="utf-8")
             os.chmod(shortcut, 0o755)
+            self._trust_desktop_file(shortcut)
             self.show_toast(tr(self.lang, "toast_shortcut_ok", path=str(shortcut)))
         except OSError as exc:
             self.show_toast(tr(self.lang, "toast_shortcut_err", err=str(exc)))
