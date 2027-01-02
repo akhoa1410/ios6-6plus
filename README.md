@@ -488,7 +488,8 @@ ios6-6plus/
 ├── iOS6-6Plus-Toolkit.desktop        # Double-click folder launcher (no terminal needed; XFCE/Cinnamon/GNOME)
 ├── gui/                              # Minimalist Light-only, Bilingual (EN default / VI) GTK3 + 3-tab VTE Desktop App
 │   ├── app.py                        # Main Gtk.ApplicationWindow, HeaderBar (Guide + EN/VI toggle) & compact sidebar
-│   ├── icon.svg                      # Custom minimalist iPhone 6 Plus application icon
+│   ├── icon.png                      # Iconic iOS 6 logo application icon (256x256 RGBA)
+│   ├── icon.svg                      # Fallback vector icon
 │   ├── i18n.py                       # Complete English (default) and Vietnamese UI localization
 │   ├── guide_dialog.py               # Interactive 9-stage step-by-step Beginner Guide window
 │   ├── guide_content.py              # Bilingual zero-to-SpringBoard walkthrough (expected outputs, pitfalls & actions)

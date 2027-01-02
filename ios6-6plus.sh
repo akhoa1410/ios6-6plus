@@ -146,6 +146,12 @@ cmd_setup() {
 
     if [ -f "$ROOT/iOS6-6Plus-Toolkit.desktop" ]; then
         chmod +x "$ROOT/ios6-6plus-gui.sh" "$ROOT/iOS6-6Plus-Toolkit.desktop" 2>/dev/null || true
+        if [ -f "$ROOT/gui/icon.png" ]; then
+            mkdir -p "$HOME/.local/share/icons/hicolor/256x256/apps" "$HOME/.local/share/pixmaps"
+            cp -f "$ROOT/gui/icon.png" "$HOME/.local/share/icons/hicolor/256x256/apps/ios6-6plus-toolkit.png"
+            cp -f "$ROOT/gui/icon.png" "$HOME/.local/share/pixmaps/ios6-6plus-toolkit.png"
+            command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+        fi
         if command -v gio >/dev/null 2>&1; then
             local dsha
             dsha="$(sha256sum "$ROOT/iOS6-6Plus-Toolkit.desktop" | awk '{print $1}')"

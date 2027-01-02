@@ -5,7 +5,7 @@ Name=iOS 6.1.4 Toolkit (iPhone 6 Plus)
 GenericName=iOS 6.1.4 N56AP Toolkit
 Comment=One-click GUI for iOS 6.1.4 on iPhone 6 Plus (Boot, Flash, Build, Cydia 4KB, OpenSSH & Beginner Guide)
 Exec=/usr/bin/python3 -c "import os,sys,urllib.parse; p=urllib.parse.unquote(sys.argv[1].removeprefix('file://')); os.execv(os.path.join(os.path.dirname(os.path.abspath(p)),'ios6-6plus-gui.sh'),['ios6-6plus-gui.sh'])" %k
-Icon=phone
+Icon=ios6-6plus-toolkit
 Terminal=false
 StartupNotify=true
 Categories=Utility;

@@ -26,10 +26,12 @@ class BeginnerGuideWindow(Gtk.Window):
         self.set_default_size(900, 660)
         self.set_size_request(760, 520)
         self.set_position(Gtk.WindowPosition.CENTER)
-        icon_svg = ROOT / "gui/icon.svg"
-        if icon_svg.is_file():
+        icon_file = ROOT / "gui/icon.png"
+        if not icon_file.is_file():
+            icon_file = ROOT / "gui/icon.svg"
+        if icon_file.is_file():
             try:
-                self.set_icon_from_file(str(icon_svg))
+                self.set_icon_from_file(str(icon_file))
             except Exception:
                 self.set_icon_name("help-contents")
         else:

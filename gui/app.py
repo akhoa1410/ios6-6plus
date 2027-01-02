@@ -13,9 +13,10 @@ from pathlib import Path
 import gi
 
 gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
-from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
 from gui.backend import ROOT, WorkspaceStatus, load_gui_prefs, save_gui_prefs, scan_workspace  # noqa: E402
 from gui.guide_dialog import BeginnerGuideWindow  # noqa: E402
@@ -96,12 +97,12 @@ class Ios6ToolkitApp(Gtk.Application):
         win.set_default_size(1200, 800)
         win.set_size_request(940, 620)
         win.set_position(Gtk.WindowPosition.CENTER)
-        icon_svg = ROOT / "gui/icon.svg"
-        if icon_svg.is_file():
+        icon_file = self._app_icon_path()
+        if icon_file is not None:
             try:
-                win.set_icon_from_file(str(icon_svg))
+                win.set_icon_from_file(str(icon_file))
             except Exception:
-                win.set_icon_name("phone")
+                win.set_icon_name("ios6-6plus-toolkit")
         else:
             win.set_icon_name("phone")
         win.connect("destroy", self._on_main_destroy)
@@ -163,6 +164,23 @@ class Ios6ToolkitApp(Gtk.Application):
         nav_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         nav_col.get_style_context().add_class("nav-sidebar")
         nav_col.set_size_request(146, -1)
+
+        # Compact iOS 6 logo brand row at top of sidebar
+        brand = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
+        brand.set_margin_start(4)
+        brand.set_margin_top(2)
+        brand.set_margin_bottom(4)
+        if icon_file is not None:
+            try:
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(icon_file), 24, 24, True)
+                brand.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
+            except Exception:
+                pass
+        brand_lbl = Gtk.Label(label="iOS 6.1.4")
+        brand_lbl.set_xalign(0.0)
+        brand_lbl.get_style_context().add_class("card-title")
+        brand.pack_start(brand_lbl, False, False, 0)
+        nav_col.pack_start(brand, False, False, 0)
 
         self.nav_list = Gtk.ListBox()
         self.nav_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
@@ -370,6 +388,35 @@ class Ios6ToolkitApp(Gtk.Application):
         port = self.usb_port()
         self.dock.run_main(f"./ios6-6plus.sh ssh localhost {shlex.quote(port)}")
 
+    def _app_icon_path(self) -> Path | None:
+        for rel in ("gui/icon.png", "gui/icon.svg"):
+            p = ROOT / rel
+            if p.is_file():
+                return p
+        return None
+
+    def _install_theme_icon(self) -> None:
+        icon_png = ROOT / "gui/icon.png"
+        if not icon_png.is_file():
+            return
+        hicolor = Path.home() / ".local/share/icons/hicolor"
+        try:
+            pb_src = GdkPixbuf.Pixbuf.new_from_file(str(icon_png))
+            for sz in (256, 128, 64, 48):
+                dst_dir = hicolor / f"{sz}x{sz}/apps"
+                dst_dir.mkdir(parents=True, exist_ok=True)
+                scaled = pb_src.scale_simple(sz, sz, GdkPixbuf.InterpType.BILINEAR)
+                if scaled is not None:
+                    scaled.savev(str(dst_dir / "ios6-6plus-toolkit.png"), "png", [], [])
+            pix = Path.home() / ".local/share/pixmaps"
+            pix.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(icon_png, pix / "ios6-6plus-toolkit.png")
+            updater = shutil.which("gtk-update-icon-cache")
+            if updater:
+                subprocess.run([updater, "-f", "-t", str(hicolor)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=4)
+        except Exception:
+            pass
+
     def _trust_desktop_file(self, path: Path) -> None:
         gio = shutil.which("gio")
         if not gio or not path.is_file():
@@ -392,9 +439,10 @@ class Ios6ToolkitApp(Gtk.Application):
             pass
 
     def install_desktop_shortcut(self) -> None:
+        self._install_theme_icon()
         launcher = ROOT / "ios6-6plus-gui.sh"
-        icon_svg = ROOT / "gui/icon.svg"
-        icon_val = str(icon_svg) if icon_svg.is_file() else "phone"
+        icon_file = self._app_icon_path()
+        icon_val = str(icon_file) if icon_file is not None else "ios6-6plus-toolkit"
         content = (
             "[Desktop Entry]\n"
             "Version=1.0\n"
