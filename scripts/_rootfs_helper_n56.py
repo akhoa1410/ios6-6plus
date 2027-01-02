@@ -1086,7 +1086,7 @@ def layer5_usb_tls_ssh_and_fstab(dst: Path, owners: dict, host_ssh_pub: Path | N
         gid=0,
     )
     (dst / "private/var/Keychains").mkdir(parents=True, exist_ok=True)
-    owners["private/var/Keychains"] = [64, 64, 0o755, stat.S_IFDIR]
+    owners["private/var/Keychains"] = [64, 0, 0o755, stat.S_IFDIR]
     put_file(
         dst,
         owners,
@@ -1094,11 +1094,11 @@ def layer5_usb_tls_ssh_and_fstab(dst: Path, owners: dict, host_ssh_pub: Path | N
         ts_bytes,
         mode=0o644,
         uid=64,
-        gid=64,
+        gid=0,
     )
     (dst / "private/var/mobile/Library/ConfigurationProfiles").mkdir(parents=True, exist_ok=True)
     owners["private/var/mobile/Library/ConfigurationProfiles"] = [501, 501, 0o755, stat.S_IFDIR]
-    print(f"  [OK] Modern TLS: skeuse_tlsd + cacert.pem + TrustStore.sqlite3 ({ts_count} Root CAs, Keychains=64:64)")
+    print(f"  [OK] Modern TLS: skeuse_tlsd + cacert.pem + TrustStore.sqlite3 ({ts_count} Root CAs, Keychains=64:0)")
 
     # 5.2b Anti-hang APT config + BearSSL TLS 1.2 HTTPS method (keep stock http untouched!)
     apt_http_bin = N56_BINS / "n56_apt_http"

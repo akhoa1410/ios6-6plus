@@ -184,49 +184,52 @@ else
 fi
 
 echo ""
-echo "=== [3/4] Deploying TrustStore.sqlite3 + cacert.pem & fixing _securityd (64:64) / mobile (501:501) ownership ==="
+echo "=== [3/4] Deploying TrustStore.sqlite3 + cacert.pem & fixing _securityd (64:0) / mobile (501:501) ownership ==="
 if [ "${IS_RAMDISK}" -eq 0 ]; then
     # Stop securityd & profiled briefly before atomic swap so SQLite locks are clean
-    rssh "killall -9 securityd profiled 2>/dev/null || true"
+    rssh "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; killall -9 securityd profiled 2>/dev/null || true"
 fi
 
-rssh "/bin/mkdir -p '${VAR_ROOT}/Keychains' '${VAR_ROOT}/mobile/Library/ConfigurationProfiles' '${SYS_ROOT}/usr/share/skeuse' '${SYS_ROOT}/private/etc/ssl/certs' '${SYS_ROOT}/System/Library/Security/Certificates.bundle'"
+rssh "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; mkdir -p '${VAR_ROOT}/Keychains' '${VAR_ROOT}/mobile/Library/ConfigurationProfiles' '${SYS_ROOT}/usr/share/skeuse' '${SYS_ROOT}/private/etc/ssl/certs' '${SYS_ROOT}/System/Library/Security/Certificates.bundle'"
 
 # Backup old TrustStore if present
-rssh "[ -f '${VAR_ROOT}/Keychains/TrustStore.sqlite3' ] && /bin/cp -f '${VAR_ROOT}/Keychains/TrustStore.sqlite3' '${VAR_ROOT}/Keychains/TrustStore.sqlite3.bak_n56' || true"
+rssh "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; [ -f '${VAR_ROOT}/Keychains/TrustStore.sqlite3' ] && cp -f '${VAR_ROOT}/Keychains/TrustStore.sqlite3' '${VAR_ROOT}/Keychains/TrustStore.sqlite3.bak_n56' || true"
 
 # Remove stale root-owned SQLite journal/wal/shm files that block _securityd (UID 64)
-rssh "/bin/rm -f '${VAR_ROOT}/Keychains/TrustStore.sqlite3-journal' '${VAR_ROOT}/Keychains/TrustStore.sqlite3-wal' '${VAR_ROOT}/Keychains/TrustStore.sqlite3-shm' 2>/dev/null || true"
+rssh "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; rm -f '${VAR_ROOT}/Keychains/TrustStore.sqlite3-journal' '${VAR_ROOT}/Keychains/TrustStore.sqlite3-wal' '${VAR_ROOT}/Keychains/TrustStore.sqlite3-shm' 2>/dev/null || true"
 
 # Atomic deploy of unified 122+ root TrustStore.sqlite3
-cat "${NEW_TS}" | rssh "/bin/cat > '${VAR_ROOT}/Keychains/TrustStore.sqlite3.n56_new' && /bin/mv -f '${VAR_ROOT}/Keychains/TrustStore.sqlite3.n56_new' '${VAR_ROOT}/Keychains/TrustStore.sqlite3'"
-cat "${NEW_TS}" | rssh "/bin/cat > '${SYS_ROOT}/System/Library/Security/Certificates.bundle/TrustStore.sqlite3.n56_new' && /bin/mv -f '${SYS_ROOT}/System/Library/Security/Certificates.bundle/TrustStore.sqlite3.n56_new' '${SYS_ROOT}/System/Library/Security/Certificates.bundle/TrustStore.sqlite3' && /bin/chmod 644 '${SYS_ROOT}/System/Library/Security/Certificates.bundle/TrustStore.sqlite3' && /usr/sbin/chown 0:0 '${SYS_ROOT}/System/Library/Security/Certificates.bundle/TrustStore.sqlite3'"
+cat "${NEW_TS}" | rssh "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; cat > '${VAR_ROOT}/Keychains/TrustStore.sqlite3.n56_new' && mv -f '${VAR_ROOT}/Keychains/TrustStore.sqlite3.n56_new' '${VAR_ROOT}/Keychains/TrustStore.sqlite3'"
+cat "${NEW_TS}" | rssh "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; cat > '${SYS_ROOT}/System/Library/Security/Certificates.bundle/TrustStore.sqlite3.n56_new' && mv -f '${SYS_ROOT}/System/Library/Security/Certificates.bundle/TrustStore.sqlite3.n56_new' '${SYS_ROOT}/System/Library/Security/Certificates.bundle/TrustStore.sqlite3' && chmod 644 '${SYS_ROOT}/System/Library/Security/Certificates.bundle/TrustStore.sqlite3' && chown 0:0 '${SYS_ROOT}/System/Library/Security/Certificates.bundle/TrustStore.sqlite3'"
 
 # Deploy latest Mozilla cacert.pem for skeuse_tlsd & BearSSL HTTPS APT
-cat "${CACERT_PEM}" | rssh "/bin/cat > '${SYS_ROOT}/usr/share/skeuse/cacert.pem' && /bin/chmod 644 '${SYS_ROOT}/usr/share/skeuse/cacert.pem' && /usr/sbin/chown 0:0 '${SYS_ROOT}/usr/share/skeuse/cacert.pem'"
-cat "${CACERT_PEM}" | rssh "/bin/cat > '${SYS_ROOT}/private/etc/ssl/certs/cacert.pem' && /bin/chmod 644 '${SYS_ROOT}/private/etc/ssl/certs/cacert.pem' && /usr/sbin/chown 0:0 '${SYS_ROOT}/private/etc/ssl/certs/cacert.pem'"
+cat "${CACERT_PEM}" | rssh "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; cat > '${SYS_ROOT}/usr/share/skeuse/cacert.pem' && chmod 644 '${SYS_ROOT}/usr/share/skeuse/cacert.pem' && chown 0:0 '${SYS_ROOT}/usr/share/skeuse/cacert.pem'"
+cat "${CACERT_PEM}" | rssh "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; cat > '${SYS_ROOT}/private/etc/ssl/certs/cacert.pem' && chmod 644 '${SYS_ROOT}/private/etc/ssl/certs/cacert.pem' && chown 0:0 '${SYS_ROOT}/private/etc/ssl/certs/cacert.pem'"
 
-# Fix ownership & permissions:
-#   - /private/var/Keychains -> 64:64 (_securityd:_securityd) so securityd can READ & WRITE TrustStore + keychain-2.db!
+# Fix ownership & permissions (matches real iOS 6 _securityd:wheel = 64:0):
+#   - /private/var/Keychains -> 64:0 (_securityd:wheel) so securityd can READ & WRITE TrustStore + keychain-2.db!
 #   - /private/var/mobile/Library/ConfigurationProfiles -> 501:501 (mobile:mobile) so profiled can install profiles!
 rssh "
-/usr/sbin/chown -R 64:64 '${VAR_ROOT}/Keychains'
-/bin/chmod 755 '${VAR_ROOT}/Keychains'
-/bin/chmod 644 '${VAR_ROOT}/Keychains/TrustStore.sqlite3'
-[ -f '${VAR_ROOT}/Keychains/keychain-2.db' ] && /bin/chmod 600 '${VAR_ROOT}/Keychains/keychain-2.db' || true
-/usr/sbin/chown -R 501:501 '${VAR_ROOT}/mobile/Library/ConfigurationProfiles'
-/bin/chmod 755 '${VAR_ROOT}/mobile/Library/ConfigurationProfiles'
-/bin/sync
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+chown -R 64:0 '${VAR_ROOT}/Keychains'
+chmod 755 '${VAR_ROOT}/Keychains'
+chmod 644 '${VAR_ROOT}/Keychains/TrustStore.sqlite3'
+[ -f '${VAR_ROOT}/Keychains/keychain-2.db' ] && chmod 600 '${VAR_ROOT}/Keychains/keychain-2.db' || true
+[ -f '${VAR_ROOT}/Keychains/caissuercache.sqlite3' ] && chmod 600 '${VAR_ROOT}/Keychains/caissuercache.sqlite3' || true
+chown -R 501:501 '${VAR_ROOT}/mobile/Library/ConfigurationProfiles'
+chmod 755 '${VAR_ROOT}/mobile/Library/ConfigurationProfiles'
+sync
 "
 
 echo ""
 echo "=== [4/4] Verifying permissions & reloading securityd / profiled / skeuse_tlsd ==="
 rssh "
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 ls -ld '${VAR_ROOT}/Keychains' '${VAR_ROOT}/Keychains/TrustStore.sqlite3' '${VAR_ROOT}/mobile/Library/ConfigurationProfiles'
 "
 
 if [ "${IS_RAMDISK}" -eq 0 ]; then
-    rssh "killall -9 securityd profiled skeuse_tlsd 2>/dev/null || true"
+    rssh "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; killall -9 securityd profiled skeuse_tlsd 2>/dev/null || true"
     echo "  [OK] Reloaded securityd, profiled & skeuse_tlsd — all 122+ modern Root CAs are active immediately!"
 else
     unmount_if_ramdisk
