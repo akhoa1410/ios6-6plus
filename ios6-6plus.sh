@@ -5,7 +5,8 @@
 # Native Linux x86_64.
 #
 # Usage:
-#   ./ios6-6plus.sh                    # Interactive menu
+#   ./ios6-6plus.sh                    # Interactive CLI menu
+#   ./ios6-6plus.sh gui                # Launch native GTK3 + VTE Desktop GUI (ios6-6plus-gui.sh)
 #   ./ios6-6plus.sh status             # Check IPSWs, keys, IM4M, repos, tools, outputs
 #   ./ios6-6plus.sh setup              # Create .venv, clone 4 pinned repos & link Linux tools
 #   ./ios6-6plus.sh download-ipsw      # Download all 4 official Apple IPSWs into ipsw/ & verify SHA256
@@ -429,6 +430,7 @@ EOF
 case "${1:-}" in
     "")               menu ;;
     status)           cmd_status ;;
+    gui)              shift; exec bash "$ROOT/ios6-6plus-gui.sh" "$@" ;;
     setup)            cmd_setup ;;
     download-ipsw)    cmd_download_ipsw ;;
     fetch-im4m)       shift; cmd_fetch_im4m "${1:-}" ;;

@@ -91,6 +91,20 @@ ios6-6plus/
 
 ---
 
+### Optional: Launch the Native Linux Desktop GUI (`ios6-6plus-gui.sh`)
+
+If you prefer a graphical dashboard instead of typing commands in 3 separate terminal windows, launch the bundled **native GTK3 + VTE Desktop App** (uses Linux Mint/Ubuntu system `python3-gi` + `gir1.2-vte-2.91` — zero extra pip installs):
+
+```bash
+./ios6-6plus-gui.sh
+# or:
+./ios6-6plus.sh gui
+```
+
+It splits the entire workflow into **6 sidebar pages** (*Dashboard*, *Boot & SSH* with an interactive 10s+10s DFU countdown timer, *Setup & IPSW*, *Build* full + per-phase steps, *Flash NAND* 4-step wizard, *Maintenance / Cydia 4KB / OpenSSH / Rescue / Logs*) paired with a **3-tab embedded interactive terminal dock** (*Main Console*, *Tab 2 `usbmuxd --no-preflight`*, *Tab 3 `iproxy 2222`*) and a 1-click **Desktop Shortcut** creator.
+
+---
+
 ## Step-by-Step Installation Guide (Zero to SpringBoard)
 
 > **Requirements:**
@@ -469,7 +483,14 @@ Every issue below was encountered during end-to-end Linux build, NAND flashing, 
 
 ```text
 ios6-6plus/
-├── ios6-6plus.sh                     # Unified CLI & interactive menu
+├── ios6-6plus.sh                     # Unified CLI & interactive menu (19 workflows + gui)
+├── ios6-6plus-gui.sh                 # Native GTK3 + VTE Desktop GUI launcher
+├── gui/                              # Modular GTK3 + 3-tab VTE Desktop App (6 workflow pages + DFU timer)
+│   ├── app.py                        # Main Gtk.ApplicationWindow, HeaderBar & sidebar navigation
+│   ├── pages.py                      # 6 pages: Dashboard, Boot & SSH, Setup, Build, Flash, Maintenance/Rescue
+│   ├── terminal_dock.py              # 3-tab embedded interactive VTE terminals (Main, usbmuxd, iproxy)
+│   ├── backend.py                    # Read-only workspace, IPSW, keys, artifacts & USB daemon scanner
+│   └── theme.py                      # Native dark/slate GTK3 CSS stylesheet
 ├── README.md                         # Full technical & step-by-step installation guide
 ├── PROJECT_STATE.md                  # Build state, verification logs & artifact SHA256s
 ├── requirements.txt                  # Python .venv dependencies

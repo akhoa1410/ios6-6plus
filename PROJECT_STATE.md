@@ -38,8 +38,9 @@ Last updated: 2027-01-02 14:58 (+07:00)
   6. **Live iOS 6 OpenSSH 6.7p1 Permanent Fix (`scripts/14_fix_ssh_n56.sh` + `./ios6-6plus.sh fix-ssh` & `ssh` — VERIFIED ON DEVICE):**
      - Added `UsePrivilegeSeparation no` (prevents OpenSSH 6.7p1 `sandbox`/`chroot` immediate disconnect on XNU 10.2.1), `StrictModes no`, `HostKey /etc/ssh/ssh_host_ed25519_key` (+ PEM RSA & ECDSA), duplicate `/Library/LaunchDaemons/com.openssh.sshd.plist` cleanup, `/var/empty` + `/var/log` setup, and automatic `~/.ssh/id_*.pub` installation into `/var/root/.ssh/authorized_keys`.
      - Verified live on hardware: instant passwordless ED25519 root shell (`-sh-4.0#`) via `./ios6-6plus.sh ssh`.
-- **Packaging & Public GitHub Release — COMPLETE:**
-  * Unified all 19 workflows into `./ios6-6plus.sh` (`setup`, `download-ipsw`, `fetch-im4m`, `build-boot`, `build-rootfs`, `ramdisk`, `flash`, `boot`, `boot-minimal`, `ui-fix`, `install-appsync`, `fix-video`, `fix-cydia`, `fix-ssh`, `ssh`, `rescue`, `logs`, `usb-help`, `status`).
+- **Packaging, Native GTK3 Desktop GUI & Public GitHub Release — COMPLETE:**
+  * Unified all 20 workflows into `./ios6-6plus.sh` (`gui`, `setup`, `download-ipsw`, `fetch-im4m`, `build-boot`, `build-rootfs`, `ramdisk`, `flash`, `boot`, `boot-minimal`, `ui-fix`, `install-appsync`, `fix-video`, `fix-cydia`, `fix-ssh`, `ssh`, `rescue`, `logs`, `usb-help`, `status`).
+  * Built modular native Linux GTK3 + VTE Desktop GUI (`./ios6-6plus-gui.sh` + `gui/{app,pages,terminal_dock,backend,theme}.py`) with 6 workflow pages, interactive 10s+10s DFU countdown timer, live non-blocking workspace/USB status badges, 3-tab embedded interactive VTE terminal dock (Main Console, `usbmuxd --no-preflight`, `iproxy 2222`), and 1-click Desktop `.desktop` shortcut generator.
   * Public English repository: `https://github.com/akhoa1410/ios6-6plus` (`GPL-2.0-or-later`, zero Apple blobs/keys/personal paths).
 
 ---
