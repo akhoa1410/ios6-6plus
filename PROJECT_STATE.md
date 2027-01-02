@@ -1,7 +1,7 @@
 # PROJECT_STATE — iOS 6.1.4 on iPhone 6 Plus (`iPhone7,1` / `N56AP`)
 
 ## Current Status: COMPLETE & VERIFIED ON REAL HARDWARE (All Subsystems + Fixes Confirmed)
-Last updated: 2027-01-02 02:23 (+07:00)
+Last updated: 2027-01-02 14:46 (+07:00)
 
 ---
 
@@ -29,8 +29,14 @@ Last updated: 2027-01-02 02:23 (+07:00)
   4. **Full 5.5" Display & Game Sharpness Optimization (`SkeuseFullScreen.dylib` v3.4 + `N56Display.bundle`):**
      - Added caller-aware `smart_scale` (`2.0f` only for main game/app binaries in `W==320` `Enlarged 5.5"` mode while `UIKit`/`QuartzCore` and `Full 5.5"` apps stay native `3.0f` — crisp Retina HD games with full edge-to-edge 1080x1920 scaling and zero black borders).
      - Fixed screen-space Portrait/Landscape `zoomed_layer()` matrix, extended `@2x`-first `pathForResource:ofType:` + `initWithContentsOfFile:` scale clamping across all 3x apps (with idempotency guards preventing `Preferences` recursion crash), added 4-slot 60 FPS `CAEAGLLayer` queue (`skeuse_eagl_queue`), `panorama`, `googlemaps`, `savefield`, and compiled **`Settings → N56AP Display`** (`N56Display.bundle`, `MH_BUNDLE` via `scripts/_macho32_ld.py`) with `Enlarged 5.5"` set as default for all 3rd-party games/apps.
+  5. **Cydia Anti-Hang, Modern TLS 1.2 HTTPS Method, Ad-Hoc Signer Fix & TRUE 4 KB `skeuse_tweaks.dylib` (`n56_apt_http` + `skeuse_tweaks.dylib` + `scripts/13_fix_cydia_n56.sh` — VERIFIED ON DEVICE):**
+     - **Root-caused `MSHookFunction` `SIGBUS` crash (WinterBoard / Activator / RocketBootstrap / Flipswitch):** DoubleSix's 16 KB `skeuse_tweaks.dylib` used `~0x3fffUL` (16 KB) in `_poke()`. On N56AP's true 4 KB kernel, 75% of ASLR slides placed `_poke` (`+0x3910`) and `_skeuse_tramp_pool` (`+0x4000`) inside the same 16 KB window, causing `_poke()` to strip `VM_PROT_EXECUTE` from its own code page at `svc #0x80` and immediately die with `SIGBUS` at `+0x3914`.
+     - Rebuilt `work/n56_bins/skeuse_tweaks.dylib` (`61,440 B`, TRUE 4 KB `bfc #0,#0xc` in `_poke()`, 32 KB = 1,024-slot `_skeuse_tramp_pool` isolated at `0x5000..0xd000`, `SkeuseFullScreen` protected in `leave_out()`).
+     - Fixed pure-Python `adhoc_sign_macho()` CodeDirectory header size bug (`cd_hdr_sz` `44 → 48` bytes matching `>IIIIIIIIIBBBBII`) and added strict per-page SHA1/SHA256 hash verification in `verify_binary()` (`0` bad hashes across all 10 rebuilt N56AP binaries).
+     - Built native **32-bit `armv7s`** `/usr/lib/dyld` BearSSL TLS 1.2 HTTPS APT method (`scripts/_n56_apt_http.c` → `work/n56_bins/n56_apt_http`, `362,576 B`, `0` audit errors, passed 6/6 Linux protocol + TLS 1.2 + chunked + redirect + 304 + 3s stall-timeout tests) deployed to `/usr/lib/apt/methods/https` while preserving stock `/usr/lib/apt/methods/http` + `/etc/apt/apt.conf.d/90n56-apt` (`Timeout 15`, `Pipeline-Depth 0`, `Retries 1`).
+     - Integrated both into `scripts/_rootfs_helper_n56.py` + `./ios6-6plus.sh fix-cydia` (`scripts/13_fix_cydia_n56.sh`, supports Live iOS 6, active Ramdisk, `--dfu`, `--inspect`, `--revert`).
 - **Packaging & Public GitHub Release — COMPLETE:**
-  * Unified all 16 workflows into `./ios6-6plus.sh` (`setup`, `download-ipsw`, `fetch-im4m`, `build-boot`, `build-rootfs`, `ramdisk`, `flash`, `boot`, `boot-minimal`, `ui-fix`, `install-appsync`, `fix-video`, `rescue`, `logs`, `usb-help`, `status`).
+  * Unified all 17 workflows into `./ios6-6plus.sh` (`setup`, `download-ipsw`, `fetch-im4m`, `build-boot`, `build-rootfs`, `ramdisk`, `flash`, `boot`, `boot-minimal`, `ui-fix`, `install-appsync`, `fix-video`, `fix-cydia`, `rescue`, `logs`, `usb-help`, `status`).
   * Public English repository: `https://github.com/akhoa1410/ios6-6plus` (`GPL-2.0-or-later`, zero Apple blobs/keys/personal paths).
 
 ---
@@ -47,6 +53,8 @@ Last updated: 2027-01-02 02:23 (+07:00)
 | `out/boot/ramdisk.n56.img4` | `100,669,168 B` | `8b996f27dbc698df86e101ca7753cccc4c20b7ef3bee97392dc8d395ff1a86c0` | Apple A8 `n56ap` SSH Ramdisk |
 | `out/boot/kernelcache.n56.minimal.img4` | `12,373,148 B` | `e80507fb6c8c1348f5118ef7e05e090fcf840b8b9bd7973e11303156524011eb` | Minimal iOS 6 kernel (`38` patches, `0 errors`) |
 | `out/boot/kernelcache.n56.full.img4` | `12,374,120 B` | `7ef4d3144271295efaf9806e047ebbafb47515ec7061a3bddd3f365ee741ec9e` | Full iOS 6 kernel (`46` patches, `0 errors`) |
-| `work/n56_bins/SkeuseFullScreen.dylib` | `63,264 B` | `17230cc6412c96b01964704bde534436d04f390c30c05e898669a583bc183660` | 5.5" UI v3.4 (`@3x` + Retina `@2x` game scaler + 60 FPS GL + instant `X` uninstall) |
-| `work/n56_bins/N56Display.bundle/N56Display` | `26,672 B` | `e9c98e4b914a478e59e53d8414e7bd7d5d34a619956a123254a99e3d5447e091` | `Settings → N56AP Display` PreferenceBundle (`MH_BUNDLE`) |
-| `work/n56_bins/libA5sInstall.dylib` | `15,248 B` | `5946749139888c107d032465a40f0c11182ba3a1aaa9705f945d2723818c60b3` | Native AppSync v2 (`installd`-only, signed & unsigned/Veteris IPAs) |
+| `work/n56_bins/SkeuseFullScreen.dylib` | `62,928 B` | `513e86bc592391bfb7245a428d11e72008eee2808e1c7298c0c10359706e8f18` | 5.5" UI v3.4 (`@3x` + Retina `@2x` game scaler + 60 FPS GL + instant `X` uninstall, `0` bad CS hashes) |
+| `work/n56_bins/N56Display.bundle/N56Display` | `26,336 B` | `78767517a63f04a330a1e324295f7ca1af8b7b90e62c7a6199274af6e79ab252` | `Settings → N56AP Display` PreferenceBundle (`MH_BUNDLE`, `0` bad CS hashes) |
+| `work/n56_bins/libA5sInstall.dylib` | `15,248 B` | `3264879ff04d19ef97d2eda790c69b99a38f293690e784377f772bece45003a9` | Native AppSync v2 (`installd`-only, signed & unsigned/Veteris IPAs, `0` bad CS hashes) |
+| `work/n56_bins/n56_apt_http` | `362,576 B` | `ad3d95f3c93bc17320c80804210cde96ffdd2a1054118c5bad8d60c30a85ca03` | Native 32-bit `armv7s` BearSSL HTTPS TLS 1.2 APT method (`0` bad CS hashes) |
+| `work/n56_bins/skeuse_tweaks.dylib` | `61,440 B` | `85b3dd1694c601df65c644bd9b4e54ef6c2b678adac996031db791a4db7bbe92` | TRUE 4 KB N56AP tweak loader (`_poke` 4 KB + 32 KB isolated pool, `0` bad CS hashes) |

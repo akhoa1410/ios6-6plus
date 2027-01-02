@@ -249,7 +249,7 @@ Verify that `.venv`, `boot/keys.env`, `boot/IM4M.n56`, all 4 `repos/`, all 4 `ip
 
 *(No iPhone connection needed yet — everything builds locally on Linux.)*
 
-#### 5A. Build Bootchain, SSH Ramdisk, `minimal`/`full` Kernels & 7 N56AP Binaries (~2–4 min, no `sudo`)
+#### 5A. Build Bootchain, SSH Ramdisk, `minimal`/`full` Kernels & 10 N56AP Binaries (~2–4 min, no `sudo`)
 
 ```bash
 ./ios6-6plus.sh build-boot
@@ -260,7 +260,7 @@ This runs:
 2. `scripts/02_build_bootchain_n56.py` — Decrypts, patches, and packs `iBSS.n56.img4`, `iBEC.n56.ramdisk.img4`, `iBEC.n56.ios6.img4` (LwVM), `iBEC.n56.ios6_gpt.img4` (Clean GPT), and `DeviceTree.n56ap.img4` (`camera-panorama=1`).
 3. `scripts/03_build_ramdisk_n56.sh` — Builds the Apple A8 `N56AP` SSH Ramdisk (`out/boot/ramdisk.n56.img4`).
 4. `scripts/04a_diff_a8_kernels.py`, `04_patch_kernel_n56.py`, and `05_audit_kernel_n56.py` — Patches both `minimal` (38 patches) and `full` (46 patches) XNU 10.2.1 kernels and enforces **0 errors** across every branch, `ADRP+ADD/LDR` pair, and IMG4 round-trip.
-5. `scripts/_build_n56_bins.py` — Cross-compiles all 7 `N56AP`-specific Mach-O binaries (`SkeuseFullScreen.dylib` v2, `SkeuseN56Enhancements.dylib`, `SkeuseTorchFix.dylib`, `libA5sLockbot.dylib`, `libA5sInstall.dylib`, `a5s_wifi_link`, `skeuse_tlsd`).
+5. `scripts/_build_n56_bins.py` — Cross-compiles & signs (verified `0` bad CodeDirectory hashes) all 10 `N56AP`-specific Mach-O binaries (`SkeuseFullScreen.dylib` v3.4, `N56Display.bundle`, `SkeuseN56Enhancements.dylib`, `SkeuseTorchFix.dylib`, `libA5sLockbot.dylib`, `libA5sInstall.dylib`, `a5s_wifi_link`, `skeuse_tlsd`, native 32-bit BearSSL `n56_apt_http`, and TRUE 4 KB `skeuse_tweaks.dylib`).
 
 #### 5B. Build the Hybrid 3 GB HFSX RootFS (`out/rootfs_n56.dmg`, ~5–8 min, requires `sudo`)
 
@@ -364,7 +364,7 @@ Default root password is **`alpine`** (change it with `passwd` after first login
 ### Built-in Maintenance Subcommands
 
 ```bash
-# Hot-deploy updated 5.5" SkeuseFullScreen.dylib v2 over live USB SSH + Respring (~3 s)
+# Hot-deploy updated 5.5" SkeuseFullScreen.dylib v3.4 + N56Display.bundle over live USB SSH + Respring (~3 s)
 ./ios6-6plus.sh ui-fix
 
 # Hot-deploy over Wi-Fi instead of USB
@@ -385,11 +385,18 @@ Default root password is **`alpine`** (change it with `passwd` after first login
 # where recorded videos had audio only and a black screen:
 ./ios6-6plus.sh fix-video
 
+# Deploy TRUE 4 KB skeuse_tweaks.dylib (fixes WinterBoard/Activator/RocketBootstrap MSHookFunction
+# SIGBUS), BearSSL TLS 1.2 /usr/lib/apt/methods/https, 90n56-apt anti-hang config & dead-repo cleanup:
+./ios6-6plus.sh fix-cydia              # Live iOS 6 (or active SSH Ramdisk)
+./ios6-6plus.sh fix-cydia --dfu        # Full DFU flow (boots SSH Ramdisk -> applies to NAND -> unmounts)
+./ios6-6plus.sh fix-cydia --inspect    # Read-only Cydia/APT/lists diagnosis + live HTTPS test
+./ios6-6plus.sh fix-cydia --revert     # Restore backed-up stock binaries & remove 90n56-apt
+
 # Rescue black screen / bootloop caused by incompatible Cydia tweaks (e.g. AppSync Unified)
 # from SSH Ramdisk WITHOUT reflashing or losing data:
 ./ios6-6plus.sh rescue --fix          # Quarantines AppSync & cleans caches + fsck_hfs -fy
 ./ios6-6plus.sh rescue --fix-all      # Quarantines ALL non-stock MobileSubstrate dylibs
-./ios6-6plus.sh rescue --inspect      # Read-only diagnosis (recent pkgs, dylibs, crash logs)
+./ios6-6plus.sh rescue --inspect      # Read-only diagnosis (recent pkgs, dylibs, skeuse_tweaks.log, crash logs)
 ```
 
 ### Restoring Normal `usbmuxd` When You Are Done
@@ -426,6 +433,8 @@ Every issue below was encountered during end-to-end Linux build, NAND flashing, 
 | 10 | **SpringBoard freezes when tapping `X` to delete apps (icons keep jiggling)** | `SpringBoard` blocks its main thread on a semaphore inside `LBGetApplicationDocumentUsageInformation` waiting for iCloud `ubd`, which never replies on no-SEP XNU 10.2.1. | Embedded `n56_uninstall_fix.c` inside `SkeuseFullScreen.dylib` to patch SpringBoard's `_LBGetApplicationDocumentUsageInformation`, `_LBApplicationInfoHasLocalChanges`, and `_LBApplicationInfoHasUbiquitousItems` import pointers so the delete dialog opens in `0 ms`. |
 | 11 | **Camera video recording saves `50 KB` audio-only `.MOV` (black video playback)** | `MediaToolbox.framework/N56/AVCaptureSession.plist` retained `hdrSupported=True`, `stabilizationSupported=True`, and `SupportedStabilizationMethod=2` (H4ISP Gyro/EIS), dropping all video frames before `H264H2.videoencoder` (`frames=0`). | Stripped `hdrSupported`, `stabilizationSupported`, and all `SupportedStabilizationMethod` keys in `scripts/_rootfs_helper_n56.py` and added `./ios6-6plus.sh fix-video` for instant on-device patching. |
 | 12 | **Native Linux cross-linking & reproducibility gaps** | Needed `MH_BUNDLE` linking for Settings bundles on Linux, `pylzss`/`Pillow`/`zstandard` in `.venv`, real `dyld_shared_cache` dylib resolution, and 1-command IPSW/IM4M/tool setup without macOS. | Added `MH_BUNDLE` support to `scripts/_macho32_ld.py`, pure-Python SHA1+SHA256 ad-hoc signing fallback, real DSC indexing (`573` armv7s + `1,203` arm64) in `07_verify_rootfs.py`, plus `./ios6-6plus.sh download-ipsw`, `fetch-im4m`, and automatic `Legacy-iOS-Kit` binary discovery. |
+| 13 | **WinterBoard / Activator / RocketBootstrap `SIGBUS` crash & boot hang (`lsd` / `SpringBoard`)** | DoubleSix's 16 KB `skeuse_tweaks.dylib` aligned `_poke()` to `~0x3fffUL` (16 KB). On N56AP's true 4 KB kernel, 75% of ASLR slides placed `_poke` (`+0x3910`) and `_skeuse_tramp_pool` (`+0x4000`) inside the same 16 KB block, causing `_poke()` to strip `VM_PROT_EXECUTE` from its own code page at `svc #0x80` on the very first `MSHookFunction()` call. | Rebuilt TRUE 4 KB `skeuse_tweaks.dylib` (`scripts/_build_n56_bins.py`): `_poke()` uses exact 4 KB `~0xfffUL` pages (`bfc #0,#0xc`), `_skeuse_tramp_pool` is expanded to 32 KB (1,024 hook slots) and isolated on dedicated 4 KB pages (`0x5000..0xd000`), and `SkeuseFullScreen` is protected in `leave_out()`. Verified live on hardware with WinterBoard, Activator, RocketBootstrap, Flipswitch, Cylinder & KillBackground all running together. |
+| 14 | **Cydia APT stalls, modern TLS 1.2 HTTPS repos & `SIGKILL` (signal 9) on self-signed executables** | Stock `apt7-lib` defaulted to HTTP pipelining without hard timeouts, iOS 6 `CFNetwork` only supports TLS 1.0, and pure-Python `adhoc_sign_macho()` had `cd_hdr_sz = 44` instead of `48` (shifting CodeDirectory `hashOffset` by 4 bytes → `SIGKILL` on `execve`). | Fixed `cd_hdr_sz = 48` + enforced per-page SHA1/SHA256 hash verification in `verify_binary()` (`0` bad hashes), built native 32-bit `armv7s` BearSSL TLS 1.2 `n56_apt_http` (`scripts/_n56_apt_http.c`, 6/6 Linux protocol + TLS 1.2 + timeout unit tests passed) for `/usr/lib/apt/methods/https` while preserving stock `/usr/lib/apt/methods/http` + `/etc/apt/apt.conf.d/90n56-apt` (`Timeout 15`, `Pipeline-Depth 0`), and added `./ios6-6plus.sh fix-cydia` (`--dfu`/`--inspect`/`--revert`). |
 
 ---
 
@@ -468,10 +477,12 @@ ios6-6plus/
     ├── 08_flash_n56.sh               # Safe NAND flasher (auto LwVM / Clean GPT + native HFSX)
     ├── 09_boot_ios6_n56.sh           # Tethered booter (minimal / full, auto LwVM / GPT)
     ├── 10_collect_debug_logs.sh      # One-command SSH debug & crash log collector
-    ├── 11_deploy_ui_fix_n56.sh       # Live / Ramdisk deployer for 5.5" UI v2 & SSH PEM keys
-    ├── 12_rescue_cydia_n56.sh        # Non-destructive Cydia tweak / AppSync black-screen rescuer
+    ├── 11_deploy_ui_fix_n56.sh       # Live / Ramdisk deployer for 5.5" UI v3.4, N56Display & SSH PEM keys
+    ├── 12_rescue_cydia_n56.sh        # Non-destructive Cydia tweak / AppSync rescuer & video/appsync fixer
+    ├── 13_fix_cydia_n56.sh           # Live / Ramdisk / --dfu deployer for 4 KB skeuse_tweaks + BearSSL HTTPS + APT tuning
+    ├── _n56_apt_http.c               # Native 32-bit armv7s BearSSL TLS 1.2 HTTP/HTTPS APT acquisition method
     ├── _macho32_ld.py                # Pure-Python armv7s Mach-O 32-bit linker (DYLIB/EXECUTE/BUNDLE)
-    ├── _build_n56_bins.py            # Native Linux cross-compiler for 8 N56AP Mach-O binaries (+ N56Display.bundle)
+    ├── _build_n56_bins.py            # Native Linux cross-compiler & CS verifier for 10 N56AP Mach-O binaries
     ├── _ramdisk_helper_n56.py        # SSH Ramdisk Mach-O compatibility & libiconv helper
     └── _rootfs_helper_n56.py         # Selective A8 overlay + pure N56AP firmware + 5.5" UI assembler
 ```

@@ -16,9 +16,10 @@
 #   ./ios6-6plus.sh flash              # Flash out/rootfs_n56.dmg to NAND via SSH Ramdisk
 #   ./ios6-6plus.sh boot               # Tethered boot iOS 6.1.4 FULL profile (default)
 #   ./ios6-6plus.sh boot-minimal       # Tethered boot iOS 6.1.4 MINIMAL profile (rescue/bring-up)
-#   ./ios6-6plus.sh ui-fix             # Deploy 5.5" UI v3 + N56AP Display + OpenSSH PEM (--ramdisk/--host)
+#   ./ios6-6plus.sh ui-fix             # Deploy 5.5" UI v3.4 + N56AP Display + OpenSSH PEM (--ramdisk/--host)
 #   ./ios6-6plus.sh install-appsync    # Deploy Native AppSync v2 + Cydia shim for Veteris (Ramdisk/Live)
 #   ./ios6-6plus.sh fix-video          # Patch N56 AVCaptureSession.plist (disable H4ISP EIS/HDR) for video recording
+#   ./ios6-6plus.sh fix-cydia          # Deploy 4KB skeuse_tweaks + BearSSL TLS 1.2 HTTPS + APT tuning (--dfu/--inspect/--revert)
 #   ./ios6-6plus.sh rescue             # Diagnose/rescue Cydia black screen via SSH Ramdisk (--inspect/--fix)
 #   ./ios6-6plus.sh logs               # Collect dmesg, syslog, processes, IOReg & 10 latest crash logs
 #   ./ios6-6plus.sh usb-help           # Show Tab 2 (usbmuxd) & Tab 3 (iproxy) helper commands
@@ -343,16 +344,17 @@ menu() {
   8) Flash iOS 6.1.4 to NAND via SSH Ramdisk (ERASES DEVICE!)
   9) Tethered Boot iOS 6.1.4 — FULL profile (default)
  10) Tethered Boot iOS 6.1.4 — MINIMAL profile (rescue / debug)
- 11) Deploy 5.5" UI v2 + instant uninstall + OpenSSH PEM (ui-fix)
+ 11) Deploy 5.5" UI v3.4 + N56AP Display + OpenSSH PEM (ui-fix)
  12) Install Native AppSync v2 + Veteris Cydia shim (install-appsync)
  13) Fix video recording (strip H4ISP EIS/HDR in AVCaptureSession.plist)
- 14) Rescue Cydia black screen / AppSync conflict via Ramdisk (rescue)
- 15) Collect debug logs & 10 latest crash logs (logs)
- 16) Show Tab 2 (usbmuxd) & Tab 3 (iproxy) commands
+ 14) Fix Cydia tweaks (4KB) + BearSSL HTTPS + APT timeouts (fix-cydia)
+ 15) Rescue Cydia black screen / AppSync conflict via Ramdisk (rescue)
+ 16) Collect debug logs & 10 latest crash logs (logs)
+ 17) Show Tab 2 (usbmuxd) & Tab 3 (iproxy) commands
   0) Exit
 ======================================================================
 EOF
-        read -r -p "Select [0-16]: " choice
+        read -r -p "Select [0-17]: " choice
         case "$choice" in
             1)  cmd_status ;;
             2)  cmd_setup ;;
@@ -373,14 +375,20 @@ EOF
                 fi ;;
             12) bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --install-appsync ;;
             13) bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --fix-video ;;
-            14) read -r -p "Mode: [i]nspect, [f]ix AppSync (default), or [a]ll non-stock tweaks? " rm
+            14) read -r -p "Run via Live iOS 6 / active Ramdisk (Enter) or full DFU boot (type d)? " cm
+                if [ "$cm" = "d" ] || [ "$cm" = "D" ]; then
+                    bash "$ROOT/scripts/13_fix_cydia_n56.sh" --dfu
+                else
+                    bash "$ROOT/scripts/13_fix_cydia_n56.sh"
+                fi ;;
+            15) read -r -p "Mode: [i]nspect, [f]ix AppSync (default), or [a]ll non-stock tweaks? " rm
                 case "$rm" in
                     i|I) bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --inspect ;;
                     a|A) bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --fix-all ;;
                     *)   bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --fix ;;
                 esac ;;
-            15) bash "$ROOT/scripts/10_collect_debug_logs.sh" ;;
-            16) cmd_usbmux_help ;;
+            16) bash "$ROOT/scripts/10_collect_debug_logs.sh" ;;
+            17) cmd_usbmux_help ;;
             0)  exit 0 ;;
             *)  echo "Invalid selection." ;;
         esac
@@ -402,6 +410,7 @@ case "${1:-}" in
     ui-fix)           shift; bash "$ROOT/scripts/11_deploy_ui_fix_n56.sh" "$@" ;;
     install-appsync)  shift; bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --install-appsync "$@" ;;
     fix-video)        shift; bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --fix-video "$@" ;;
+    fix-cydia)        shift; bash "$ROOT/scripts/13_fix_cydia_n56.sh" "$@" ;;
     rescue)           shift; bash "$ROOT/scripts/12_rescue_cydia_n56.sh" "$@" ;;
     logs)             shift; bash "$ROOT/scripts/10_collect_debug_logs.sh" "$@" ;;
     usb-help)         cmd_usbmux_help ;;

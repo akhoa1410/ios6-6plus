@@ -110,7 +110,8 @@ def adhoc_sign_macho(path: Path, identifier: str | None = None, entitlements: by
 
     def make_cd(hash_type: int, hash_len: int, hash_fn, ent_hash: bytes | None) -> bytes:
         n_special = 5 if ent_hash else 0
-        cd_hdr_sz = 44  # version 0x20001
+        cd_fmt = ">IIIIIIIIIBBBBII"
+        cd_hdr_sz = struct.calcsize(cd_fmt)  # 48 bytes (version 0x20001 w/ scatterOffset)
         ident_off = cd_hdr_sz
         hash_off = ident_off + len(ident) + n_special * hash_len
         hashes = bytearray()
@@ -123,7 +124,7 @@ def adhoc_sign_macho(path: Path, identifier: str | None = None, entitlements: by
             hashes.extend(hash_fn(chunk).digest())
         cd_len = cd_hdr_sz + len(ident) + len(hashes)
         hdr = struct.pack(
-            ">IIIIIIIIIBBBBII",
+            cd_fmt,
             0xFADE0C02,  # CSMAGIC_CODEDIRECTORY
             cd_len,
             0x00020001,  # version
@@ -1283,6 +1284,7 @@ def build_skeuse_tlsd(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
         "#ifndef MSG_NOSIGNAL\n#define MSG_NOSIGNAL 0\n#endif\n"
         "#ifndef EINTR\n#define EINTR 4\n#endif\n"
         "#ifndef EAGAIN\n#define EAGAIN 35\n#endif\n"
+        "#ifndef ECONNREFUSED\n#define ECONNREFUSED 61\n#endif\n"
         "int setsockopt(int, int, int, const void *, socklen_t);\n"
         "int bind(int, const struct sockaddr *, socklen_t);\n"
         "int listen(int, int);\n"
@@ -1290,7 +1292,14 @@ def build_skeuse_tlsd(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
         "int shutdown(int, int);\n"
         "long strtol(const char *, char **, int);\n"
         "unsigned long strtoul(const char *, char **, int);\n"
+        "unsigned long long strtoull(const char *, char **, int);\n"
         "int atoi(const char *);\n"
+        "int printf(const char *, ...);\n"
+        "int fflush(FILE *);\n"
+        "extern FILE *__stdinp;\n"
+        "extern FILE *__stdoutp;\n"
+        "#ifndef stdin\n#define stdin __stdinp\n#endif\n"
+        "#ifndef stdout\n#define stdout __stdoutp\n#endif\n"
         "int isspace(int);\n"
         "int isdigit(int);\n"
         "int isxdigit(int);\n"
@@ -1334,57 +1343,332 @@ def build_skeuse_tlsd(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
         return o
 
     with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as ex:
-        objs = list(ex.map(_compile_bear, c_files))
+        bear_objs = list(ex.map(_compile_bear, c_files))
 
-    o_main = tlsd_dir / "skeuse_tlsd.o"
-    run(base_cmd + ["-O1", "-I", str(bear_inc), "-c", str(SKEUSE_ONDEV / "skeuse_tlsd.c"), "-o", str(o_main)])
-    objs.append(o_main)
+    def _link_arm64_bear(c_src: Path, out_name: str) -> Path:
+        o_main = tlsd_dir / f"{out_name}.o"
+        run(base_cmd + ["-O1", "-I", str(bear_inc), "-c", str(c_src), "-o", str(o_main)])
+        objs = bear_objs + [o_main]
 
-    # Thu thap toan bo undefined symbols bang lief (khong phu thuoc nm macOS)
-    defined: set[str] = set()
-    undef: set[str] = set()
-    for o in objs:
-        m = lief.MachO.parse(str(o))
-        assert m is not None and len(m) > 0
-        b = m.at(0)
-        for s in b.symbols:
-            rt = int(s.raw_type)
-            if (rt & 0x0E) == 0x0E:  # N_SECT
-                defined.add(s.name)
-            elif (rt & 0x0E) == 0 and (rt & 0x01):
-                if s.value > 0:
+        defined: set[str] = set()
+        undef: set[str] = set()
+        for o in objs:
+            m = lief.MachO.parse(str(o))
+            assert m is not None and len(m) > 0
+            b = m.at(0)
+            for s in b.symbols:
+                rt = int(s.raw_type)
+                if (rt & 0x0E) == 0x0E:  # N_SECT
                     defined.add(s.name)
-                else:
-                    undef.add(s.name)
-    need_syms = sorted((undef - defined) | {"dyld_stub_binder"})
+                elif (rt & 0x0E) == 0 and (rt & 0x01):
+                    if s.value > 0:
+                        defined.add(s.name)
+                    else:
+                        undef.add(s.name)
+        need_syms = sorted((undef - defined) | {"dyld_stub_binder"})
 
-    tbd_path = tmp / "libSystem64.tbd"
-    tbd_path.write_text(
-        "--- !tapi-tbd\n"
-        "tbd-version: 4\n"
-        "targets: [ arm64-ios ]\n"
-        "install-name: /usr/lib/libSystem.B.dylib\n"
-        "exports:\n"
-        "  - targets: [ arm64-ios ]\n"
-        "    symbols: [ " + ", ".join(need_syms) + " ]\n"
-        "...\n",
+        tbd_path = tmp / f"libSystem64_{out_name}.tbd"
+        tbd_path.write_text(
+            "--- !tapi-tbd\n"
+            "tbd-version: 4\n"
+            "targets: [ arm64-ios ]\n"
+            "install-name: /usr/lib/libSystem.B.dylib\n"
+            "exports:\n"
+            "  - targets: [ arm64-ios ]\n"
+            "    symbols: [ " + ", ".join(need_syms) + " ]\n"
+            "...\n",
+            encoding="utf-8",
+        )
+
+        out = OUT_DIR / out_name
+        run([
+            LD64_LLD,
+            "-arch", "arm64",
+            "-platform_version", "ios", "10.0", "10.0",
+            "-bind_at_load",
+            "-e", "_main",
+            "-o", str(out),
+            *[str(o) for o in objs],
+            str(tbd_path),
+        ])
+        patch_dyld64(out)
+        adhoc_sign_macho(out, out_name)
+        os.chmod(out, 0o755)
+        return out
+
+    out_tlsd = _link_arm64_bear(SKEUSE_ONDEV / "skeuse_tlsd.c", "skeuse_tlsd")
+    return out_tlsd
+
+
+def build_n56_apt_http_32(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
+    """Bien dich n56_apt_http (32-bit armv7s BearSSL HTTP/HTTPS APT method -> /usr/lib/dyld).
+
+    Bat buoc la 32-bit armv7s giong Cydia/dpkg/apt7-lib vi tien trinh Cydia (uid 501 mobile, 32-bit)
+    goi execv() truc tiep /usr/lib/apt/methods/http — binary arm64 (/usr/lib/dyld64) bi kernel
+    SIGKILL (signal 9) khi fork/exec tu Cydia 32-bit!
+    """
+    print("[8/9] Building n56_apt_http (native 32-bit armv7s BearSSL HTTP/HTTPS APT method -> /usr/lib/dyld)...")
+    bear_src = SKEUSE_ONDEV / "bearssl/src"
+    bear_inc = SKEUSE_ONDEV / "bearssl/inc"
+    obj_dir = tmp / "apt_http32_objs"
+    obj_dir.mkdir(parents=True, exist_ok=True)
+
+    apt32_h = tmp / "apt32_darwin.h"
+    apt32_h.write_text(
+        "#pragma once\n"
+        f'#include "{compat_h}"\n'
+        "#include <sys/socket.h>\n"
+        "#include <netinet/in.h>\n"
+        "#include <arpa/inet.h>\n"
+        "#include <netdb.h>\n"
+        "#include <poll.h>\n"
+        "#include <strings.h>\n"
+        "#include <limits.h>\n"
+        "#include <signal.h>\n"
+        "#ifndef SIGPIPE\n#define SIGPIPE 13\n#endif\n"
+        "#ifndef SIG_IGN\n#define SIG_IGN ((void (*)(int))1)\n#endif\n"
+        "void (*signal(int, void (*)(int)))(int);\n"
+        "#ifndef SOL_SOCKET\n#define SOL_SOCKET 0xffff\n#endif\n"
+        "#ifndef SO_NOSIGPIPE\n#define SO_NOSIGPIPE 0x1022\n#endif\n"
+        "#ifndef SOCK_STREAM\n#define SOCK_STREAM 1\n#endif\n"
+        "#ifndef EINTR\n#define EINTR 4\n#endif\n"
+        "#ifndef EAGAIN\n#define EAGAIN 35\n#endif\n"
+        "#ifndef ECONNREFUSED\n#define ECONNREFUSED 61\n#endif\n"
+        "int setsockopt(int, int, int, const void *, socklen_t);\n"
+        "int getsockopt(int, int, int, void *, socklen_t *);\n"
+        "long strtol(const char *, char **, int);\n"
+        "unsigned long strtoul(const char *, char **, int);\n"
+        "unsigned long long strtoull(const char *, char **, int);\n"
+        "int atoi(const char *);\n"
+        "int printf(const char *, ...);\n"
+        "int fflush(FILE *);\n"
+        "extern FILE *__stdinp;\n"
+        "extern FILE *__stdoutp;\n"
+        "#ifndef stdin\n#define stdin __stdinp\n#endif\n"
+        "#ifndef stdout\n#define stdout __stdoutp\n#endif\n"
+        "char *strchr(const char *, int);\n"
+        "char *strrchr(const char *, int);\n"
+        "char *strstr(const char *, const char *);\n"
+        "int unlink(const char *);\n"
+        "void *realloc(void *, size_t);\n"
+        "void *calloc(size_t, size_t);\n"
+        "FILE *fopen(const char *, const char *);\n"
+        "char *fgets(char *, int, FILE *);\n"
+        "int fclose(FILE *);\n",
         encoding="utf-8",
     )
 
-    out = OUT_DIR / "skeuse_tlsd"
-    run([
-        LD64_LLD,
-        "-arch", "arm64",
-        "-platform_version", "ios", "10.0", "10.0",
-        "-bind_at_load",
-        "-e", "_main",
-        "-o", str(out),
-        *[str(o) for o in objs],
-        str(tbd_path),
-    ])
-    patch_dyld64(out)
-    adhoc_sign_macho(out, "skeuse_tlsd")
+    from concurrent.futures import ThreadPoolExecutor
+
+    c_files = sorted(bear_src.rglob("*.c"))
+
+    def _comp_bear32(f: Path) -> Path:
+        rel = str(f.relative_to(bear_src)).replace("/", "_")
+        o = obj_dir / f"{rel}.o"
+        compile_arm32(f, o, sdk_dir, apt32_h, extra_flags=["-O2", "-I", str(bear_src), "-I", str(bear_inc)])
+        return o
+
+    with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as ex:
+        objs = list(ex.map(_comp_bear32, c_files))
+
+    o_main = obj_dir / "n56_apt_http.o"
+    compile_arm32(ROOT / "scripts/_n56_apt_http.c", o_main, sdk_dir, apt32_h, extra_flags=["-O1", "-I", str(bear_inc)])
+    objs.append(o_main)
+
+    out = OUT_DIR / "n56_apt_http"
+    link_macho32(
+        objs,
+        out,
+        is_dylib=False,
+        tbd_paths=[SKEUSE_TBD / "libSystem.tbd"],
+        dynamic_lookup=True,
+        ldid_bin=None,
+    )
+    adhoc_sign_macho(out, "n56_apt_http")
     os.chmod(out, 0o755)
+    return out
+
+
+def build_skeuse_tweaks_n56(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
+    """Bien dich skeuse_tweaks.dylib chuan 4 KB hardware page size cho N56AP.
+
+    Sua bug nghiem trong cua ban DoubleSix 16 KB: trong _poke(), DoubleSix dung
+    mask ~0x3fffUL (16 KB). Tren kernel N56AP 4 KB that, dyld dat skeuse_tweaks.dylib
+    o boi 4 KB (0x1000..0x3000 mod 16 KB -> 75% lan khoi chay!), khien _poke (0x3910)
+    va _skeuse_tramp_pool (0x4000) nam CUNG khoi 16 KB -> ngay lenh MSHookFunction()
+    dau tien (WinterBoard/Activator/RocketBootstrap), _poke() tu xoa quyen execute
+    trang code cua chinh no va SIGBUS ngay tai svc+4!
+
+    Ban N56AP 4 KB:
+      - _poke() dung trang 4 KB (~0xfffUL) khop hardware page size 4 KB cua kernel.
+      - _skeuse_tramp_pool 32 KB (1024 slot MSHookFunction) dat trong section rieng
+        can le 4 KB ca dau va cuoi -> khong bao gio chung trang 4 KB voi _poke hay stub.
+      - _ms_mmap() dung 0xfff (4 KB).
+      - Bao ve SkeuseFullScreen trong leave_out().
+    """
+    print("[9/9] Building skeuse_tweaks.dylib (TRUE 4KB N56AP tweak loader & MSHookFunction)...")
+    src_dir = tmp / "skeuse_tweaks_n56"
+    src_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Apply DoubleSix patch_tweaks.py logic to Skeuse/tools/skeuse_tweaks.c
+    tw_c = (SKEUSE_TOOLS / "skeuse_tweaks.c").read_text(encoding="utf-8")
+    for a, b in (
+        ('    if (!strcmp(name, "MobileSafety")) return 1;\n',
+         '    if (!strcmp(name, "MobileSafety")) return 1;\n'
+         '    if (skeuse_tweak_bad(name)) { tlog("leaving out %s: it crashed this app", name, ""); return 1; }\n'),
+        ("        void *h = dlopen(lp, RTLD_NOW | RTLD_GLOBAL);\n",
+         "        skeuse_loading = want[i]; void *h = dlopen(lp, RTLD_NOW | RTLD_GLOBAL); skeuse_loading = NULL;\n"),
+        ('open("/private/var/tmp/skeuse_tweaks.log", O_WRONLY | O_CREAT | O_APPEND, 0666)', "skeuse_log_open()"),
+        ("    return any ? hits > 0 : hits == kinds;\n", "    (void)any; return hits > 0;\n"),
+        ("void skeuse_ms_patch_msh(void);",
+         "void skeuse_ms_patch_msh(void); extern const char *skeuse_loading; int skeuse_tweak_bad(const char *), skeuse_log_open(void);"),
+    ):
+        assert tw_c.count(a) == 1, f"skeuse_tweaks.c anchor missing: {a[:60]}"
+        tw_c = tw_c.replace(a, b)
+    (src_dir / "skeuse_tweaks.c").write_text(tw_c, encoding="utf-8")
+
+    # 2. Patch DoubleSix/src/tweaks_stub.c for TRUE 4KB page size + 32KB isolated trampoline pool
+    shutil.copy2(ROOT / "repos/DoubleSix/src/copylen.h", src_dir / "copylen.h")
+    stub_c = (ROOT / "repos/DoubleSix/src/tweaks_stub.c").read_text(encoding="utf-8")
+    for a, b in (
+        ('__asm__(".section __TEXT,__skeuse_tr,regular,pure_instructions\\n.p2align 14\\n.globl _skeuse_tramp_pool\\n_skeuse_tramp_pool:\\n.space 16384\\n.text\\n");\n'
+         'extern unsigned char skeuse_tramp_pool[16384];',
+         '__asm__(".section __TEXT,__skeuse_tr,regular,pure_instructions\\n.p2align 12\\n.globl _skeuse_tramp_pool\\n_skeuse_tramp_pool:\\n.space 32768\\n.p2align 12\\n.text\\n");\n'
+         'extern unsigned char skeuse_tramp_pool[32768];'),
+        ('unsigned long pg = (unsigned long)to & ~0x3fffUL, len = (((unsigned long)to + n + 0x3fff) & ~0x3fffUL) - pg;',
+         'unsigned long pg = (unsigned long)to & ~0xfffUL, len = (((unsigned long)to + n + 0xfffUL) & ~0xfffUL) - pg;'),
+        ('unsigned d = fd >= 0 && !(flags & MAP_FIXED) ? off & 0x3fff : 0;',
+         'unsigned d = fd >= 0 && !(flags & MAP_FIXED) ? off & 0xfff : 0;'),
+        ('if (!strcmp(bad, "DoubleSix")) return;',
+         'if (!strcmp(bad, "DoubleSix") || !strcmp(bad, "SkeuseFullScreen")) return;'),
+    ):
+        assert stub_c.count(a) == 1, f"tweaks_stub.c anchor missing: {a[:60]}"
+        stub_c = stub_c.replace(a, b)
+
+    # Provide exact Darwin ARM32 Mach/ucontext/sigaction/host_info declarations needed by tweaks_stub.c
+    stub_hdr = """
+#include <stdint.h>
+#include <stddef.h>
+#ifndef SIGSEGV
+#define SIGSEGV 11
+#endif
+#ifndef SIGBUS
+#define SIGBUS 10
+#endif
+#ifndef SIGILL
+#define SIGILL 4
+#endif
+#ifndef SIGTRAP
+#define SIGTRAP 5
+#endif
+#ifndef SIGABRT
+#define SIGABRT 6
+#endif
+#ifndef SIGFPE
+#define SIGFPE 8
+#endif
+#ifndef SIGALRM
+#define SIGALRM 14
+#endif
+#ifndef SIG_DFL
+#define SIG_DFL ((void (*)(int))0)
+#endif
+#ifndef MAP_FIXED
+#define MAP_FIXED 0x0010
+#endif
+#ifndef INDIRECT_SYMBOL_ABS
+#define INDIRECT_SYMBOL_ABS 0x40000000u
+#endif
+#ifndef S_NON_LAZY_SYMBOL_POINTERS
+#define S_NON_LAZY_SYMBOL_POINTERS 0x6
+#endif
+#ifndef SECTION_TYPE
+#define SECTION_TYPE 0x000000ffu
+#endif
+#ifndef HOST_BASIC_INFO
+#define HOST_BASIC_INFO 1
+#endif
+typedef unsigned int vm_size_t;
+typedef unsigned int vm_address_t;
+typedef unsigned int thread_t;
+typedef unsigned int *thread_act_array_t;
+typedef unsigned int *thread_state_t;
+typedef unsigned int host_t;
+typedef int host_flavor_t;
+typedef int *host_info_t;
+struct host_basic_info {
+    int max_cpus, avail_cpus;
+    unsigned int memory_size;
+    int cpu_type, cpu_subtype;
+};
+typedef struct host_basic_info *host_basic_info_t;
+struct __n56_mcontext32 {
+    unsigned int __es[3];     /* offset 0x00: exception, fsr, far */
+    unsigned int __ss[17];    /* offset 0x0c: r0..r12, sp, lr, pc, cpsr */
+};
+typedef struct {
+    int uc_onstack;
+    unsigned int uc_sigmask;
+    unsigned int uc_stack[3];
+    void *uc_link;
+    unsigned int uc_mcsize;
+    struct __n56_mcontext32 *uc_mcontext; /* offset 0x1c verified vs Apple ARM32 ABI */
+} ucontext_t;
+void (*signal(int, void (*)(int)))(int);
+int ftruncate(int, long long);
+char *strsep(char **, const char *);
+int task_threads(unsigned int, thread_act_array_t *, unsigned int *);
+int thread_suspend(thread_t);
+int thread_resume(thread_t);
+int thread_get_state(thread_t, int, thread_state_t, unsigned int *);
+int vm_read_overwrite(unsigned int, vm_address_t, vm_size_t, vm_address_t, vm_size_t *);
+int host_info(host_t, host_flavor_t, host_info_t, unsigned int *);
+thread_t pthread_mach_thread_np(void *);
+void *pthread_self(void);
+"""
+    (src_dir / "tweaks_stub.c").write_text(stub_hdr + "\n" + stub_c, encoding="utf-8")
+
+    o1 = src_dir / "skeuse_tweaks.o"
+    o2 = src_dir / "tweaks_stub.o"
+    compile_arm32(src_dir / "skeuse_tweaks.c", o1, sdk_dir, compat_h, extra_flags=["-I", str(src_dir)])
+    compile_arm32(src_dir / "tweaks_stub.c", o2, sdk_dir, compat_h, extra_flags=["-I", str(src_dir)])
+
+    out = OUT_DIR / "skeuse_tweaks.dylib"
+    link_macho32(
+        [o1, o2],
+        out,
+        is_dylib=True,
+        install_name="/usr/lib/skeuse_tweaks.dylib",
+        tbd_paths=[SKEUSE_TBD / "libSystem.tbd"],
+        dynamic_lookup=True,
+        ldid_bin=None,
+    )
+    adhoc_sign_macho(out, "skeuse_tweaks.dylib")
+    os.chmod(out, 0o755)
+
+    # Hard verification: 4KB page isolation of __TEXT,__skeuse_tr from ALL code/stub sections!
+    m = lief.MachO.parse(str(out))
+    assert m is not None and len(m) > 0
+    b = m.at(0)
+    syms = {s.name: s.value for s in b.symbols if (int(s.raw_type) & 0x0E) == 0x0E}
+    pool_va = syms.get("_skeuse_tramp_pool")
+    assert pool_va is not None and (pool_va & 0xFFF) == 0, f"_skeuse_tramp_pool not 4KB-aligned: {pool_va}"
+    pool_end = pool_va + 32768
+    for seg in b.segments:
+        if seg.name != "__TEXT":
+            continue
+        for sec in seg.sections:
+            if sec.name == "__skeuse_tr":
+                assert sec.virtual_address == pool_va and sec.size >= 32768
+                continue
+            s_lo = sec.virtual_address & ~0xFFF
+            s_hi = (sec.virtual_address + sec.size + 0xFFF) & ~0xFFF
+            assert s_hi <= pool_va or s_lo >= pool_end, (
+                f"Section {sec.name} ({sec.virtual_address:#x}..{sec.virtual_address+sec.size:#x}) "
+                f"shares a 4KB page with _skeuse_tramp_pool ({pool_va:#x}..{pool_end:#x})!"
+            )
+    print(f"  [OK] Verified 4KB page isolation: _skeuse_tramp_pool @ {pool_va:#x}..{pool_end:#x} "
+          f"(32 KB = 1024 hook slots, zero overlap with __text/__picsymbolstub4)")
     return out
 
 
@@ -1408,6 +1692,26 @@ def verify_binary(path: Path, expect_arch: str, expect_type: str) -> dict:
         raise RuntimeError(f"{path}: expected {expect_type}, got {ft}")
     if not b.has_code_signature:
         raise RuntimeError(f"{path}: missing LC_CODE_SIGNATURE (ldid -S failed)")
+    # Verify every single CodeDirectory page hash matches the file bytes!
+    cs = b.code_signature
+    sb = raw[cs.data_offset : cs.data_offset + cs.data_size]
+    sb_magic, _sb_len, sb_cnt = struct.unpack_from(">III", sb, 0)
+    if sb_magic != 0xFADE0CC0 or sb_cnt < 1:
+        raise RuntimeError(f"{path}: invalid CodeSignature SuperBlob magic={sb_magic:#x}")
+    for ci in range(sb_cnt):
+        _bt, boff = struct.unpack_from(">II", sb, 12 + ci * 8)
+        bm = struct.unpack_from(">I", sb, boff)[0]
+        if bm == 0xFADE0C02:
+            _ver, _fl, hoff, _ioff, _nspec, ncode, cl, hsz, htype, _plat, pshift = struct.unpack_from(
+                ">IIIIIIIBBBB", sb, boff + 8
+            )
+            hfn = hashlib.sha1 if htype == 1 else hashlib.sha256
+            ps = 1 << pshift
+            for s in range(ncode):
+                chunk = raw[s * ps : min((s + 1) * ps, cl)]
+                want = sb[boff + hoff + s * hsz : boff + hoff + (s + 1) * hsz]
+                if hfn(chunk).digest() != want:
+                    raise RuntimeError(f"{path}: CodeDirectory[{ci}] hash mismatch at page {s}!")
     info = {
         "file": path.name,
         "arch": expect_arch,
@@ -1441,6 +1745,8 @@ def main() -> int:
                 "void CFNotificationCenterAddObserver(CFNotificationCenterRef, const void *, CFNotificationCallback, CFStringRef, const void *, CFNotificationSuspensionBehavior);\n"
             )
 
+        out_tlsd = build_skeuse_tlsd(tmp, sdk_dir, compat_h)
+        out_apt = build_n56_apt_http_32(tmp, sdk_dir, compat_h)
         built = [
             (build_skeuse_fullscreen(tmp, sdk_dir, compat_h), "armv7s", "DYLIB"),
             (build_n56_enhancements(tmp, sdk_dir, compat_h), "armv7s", "DYLIB"),
@@ -1448,7 +1754,9 @@ def main() -> int:
             (build_a5s_lockbot(tmp, sdk_dir, compat_h), "armv7s", "DYLIB"),
             (build_a5s_install(tmp, sdk_dir, compat_h), "armv7s", "DYLIB"),
             (build_a5s_wifi_link(tmp, sdk_dir, compat_h), "armv7s", "EXECUTE"),
-            (build_skeuse_tlsd(tmp, sdk_dir, compat_h), "arm64", "EXECUTE"),
+            (out_tlsd, "arm64", "EXECUTE"),
+            (out_apt, "armv7s", "EXECUTE"),
+            (build_skeuse_tweaks_n56(tmp, sdk_dir, compat_h), "armv7s", "DYLIB"),
             (build_n56_display_bundle(tmp, sdk_dir, compat_h), "armv7s", "BUNDLE"),
         ]
 

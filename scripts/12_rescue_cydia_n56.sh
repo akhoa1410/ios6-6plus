@@ -350,6 +350,24 @@ echo "--- D. 15 most recently modified Cydia package lists ---"
 echo ""
 echo "--- E. Latest Crash Logs (/var/mobile & /var/logs) ---"
 /bin/ls -lt /mnt2/mobile/Library/Logs/CrashReporter/ /mnt2/logs/CrashReporter/ 2>/dev/null | head -n 15 || true
+
+echo ""
+echo "--- F. Stash & /Applications & /Library/Themes ---"
+/bin/ls -la /mnt2/db/stash /mnt1/Library/Themes 2>/dev/null || true
+/bin/ls -ld /mnt1/Applications /mnt1/Library/Wallpaper /mnt1/Library/Ringtones 2>/dev/null || true
+
+echo ""
+echo "--- G. /Library/LaunchDaemons ---"
+/bin/ls -la /mnt1/Library/LaunchDaemons/ 2>/dev/null || true
+
+echo ""
+echo "--- H. skeuse_tweaks.log (last 60 lines) ---"
+/usr/bin/tail -n 60 /mnt2/mobile/Library/Logs/skeuse_tweaks.log 2>/dev/null || echo "(no skeuse_tweaks.log)"
+
+echo ""
+echo "--- I. skeuse_sbstack.log & skeuse_bbstack.log (last 30 lines) ---"
+/usr/bin/tail -n 30 /mnt2/mobile/Library/Logs/skeuse_sbstack.log 2>/dev/null || true
+/usr/bin/tail -n 30 /mnt2/mobile/Library/Logs/skeuse_bbstack.log 2>/dev/null || true
 '
 
 if [ "${MODE}" = "inspect" ]; then

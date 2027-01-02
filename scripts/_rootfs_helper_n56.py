@@ -1088,6 +1088,30 @@ def layer5_usb_tls_ssh_and_fstab(dst: Path, owners: dict, host_ssh_pub: Path | N
         )
     print("  [OK] Modern TLS: skeuse_tlsd + cacert.pem + TrustStore.sqlite3")
 
+    # 5.2b Anti-hang APT config + optional BearSSL HTTPS method (keep stock http untouched!)
+    apt_http_bin = N56_BINS / "n56_apt_http"
+    if (dst / "usr/lib/apt/methods").is_dir():
+        if apt_http_bin.is_file():
+            # Keep stock /usr/lib/apt/methods/http untouched; use BearSSL TLS 1.2 for https:// repos
+            put_file(dst, owners, "usr/lib/apt/methods/https", apt_http_bin.read_bytes(), mode=0o755)
+        apt_cfg = (
+            'Acquire::http::Timeout "15";\n'
+            'Acquire::https::Timeout "15";\n'
+            'Acquire::ftp::Timeout "15";\n'
+            'Acquire::http::Pipeline-Depth "0";\n'
+            'Acquire::https::Pipeline-Depth "0";\n'
+            'Acquire::Retries "1";\n'
+            'Acquire::http::No-Cache "true";\n'
+        ).encode("utf-8")
+        put_file(dst, owners, "private/etc/apt/apt.conf.d/90n56-apt", apt_cfg, mode=0o644)
+        print("  [OK] Configured 90n56-apt + BearSSL TLS 1.2 https method (stock http preserved)")
+
+    # 5.2c Replace DoubleSix 16KB skeuse_tweaks.dylib with TRUE 4KB N56AP build (fixes SIGBUS in MSHookFunction!)
+    tw_bin = N56_BINS / "skeuse_tweaks.dylib"
+    if tw_bin.is_file():
+        put_file(dst, owners, "usr/lib/skeuse_tweaks.dylib", tw_bin.read_bytes(), mode=0o755)
+        print("  [OK] Installed TRUE 4KB skeuse_tweaks.dylib (fixes 16KB _poke self-unmap SIGBUS on MSHookFunction)")
+
     # 5.3 Dam bao OpenSSH (sshd) + OpenSSL luon co mat (ke ca offline 100%)
     if not (dst / "usr/sbin/sshd").is_file():
         print("  [INFO] OpenSSH not in packages cache -> extracting offline vendor .debs from repos/n0ir/vendor/ssh/...")
