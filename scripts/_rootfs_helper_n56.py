@@ -1071,22 +1071,34 @@ def layer5_usb_tls_ssh_and_fstab(dst: Path, owners: dict, host_ssh_pub: Path | N
     if SKEUSE_CACERT.is_file():
         put_file(dst, owners, "usr/share/skeuse/cacert.pem", SKEUSE_CACERT.read_bytes(), mode=0o644)
         put_file(dst, owners, "private/etc/ssl/certs/cacert.pem", SKEUSE_CACERT.read_bytes(), mode=0o644)
-    if SKEUSE_TRUSTSTORE.is_file():
-        put_file(
-            dst,
-            owners,
-            "System/Library/Security/Certificates.bundle/TrustStore.sqlite3",
-            SKEUSE_TRUSTSTORE.read_bytes(),
-            mode=0o644,
-        )
-        put_file(
-            dst,
-            owners,
-            "private/var/Keychains/TrustStore.sqlite3",
-            SKEUSE_TRUSTSTORE.read_bytes(),
-            mode=0o644,
-        )
-    print("  [OK] Modern TLS: skeuse_tlsd + cacert.pem + TrustStore.sqlite3")
+    # Build unified 122+ modern Root CA TrustStore.sqlite3 (Mozilla NSS + Apple G2/G3)
+    # AND set proper _securityd (64:64) ownership on /private/var/Keychains + mobile (501:501) on ConfigurationProfiles!
+    from _truststore_n56 import build_truststore_bytes
+
+    ts_bytes, ts_count = build_truststore_bytes()
+    put_file(
+        dst,
+        owners,
+        "System/Library/Security/Certificates.bundle/TrustStore.sqlite3",
+        ts_bytes,
+        mode=0o644,
+        uid=0,
+        gid=0,
+    )
+    (dst / "private/var/Keychains").mkdir(parents=True, exist_ok=True)
+    owners["private/var/Keychains"] = [64, 64, 0o755, stat.S_IFDIR]
+    put_file(
+        dst,
+        owners,
+        "private/var/Keychains/TrustStore.sqlite3",
+        ts_bytes,
+        mode=0o644,
+        uid=64,
+        gid=64,
+    )
+    (dst / "private/var/mobile/Library/ConfigurationProfiles").mkdir(parents=True, exist_ok=True)
+    owners["private/var/mobile/Library/ConfigurationProfiles"] = [501, 501, 0o755, stat.S_IFDIR]
+    print(f"  [OK] Modern TLS: skeuse_tlsd + cacert.pem + TrustStore.sqlite3 ({ts_count} Root CAs, Keychains=64:64)")
 
     # 5.2b Anti-hang APT config + BearSSL TLS 1.2 HTTPS method (keep stock http untouched!)
     apt_http_bin = N56_BINS / "n56_apt_http"

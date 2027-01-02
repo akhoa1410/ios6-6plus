@@ -1,7 +1,7 @@
 # PROJECT_STATE — iOS 6.1.4 on iPhone 6 Plus (`iPhone7,1` / `N56AP`)
 
 ## Current Status: COMPLETE & VERIFIED ON REAL HARDWARE (All Subsystems + Fresh Installer Unified)
-Last updated: 2027-01-02 21:00 (+07:00)
+Last updated: 2027-01-02 21:20 (+07:00)
 
 ---
 
@@ -38,6 +38,9 @@ Last updated: 2027-01-02 21:00 (+07:00)
   6. **Live iOS 6 OpenSSH 6.7p1 Permanent Fix (`scripts/14_fix_ssh_n56.sh` + `./ios6-6plus.sh fix-ssh` & `ssh` — VERIFIED ON DEVICE):**
      - Added `UsePrivilegeSeparation no` (prevents OpenSSH 6.7p1 `sandbox`/`chroot` immediate disconnect on XNU 10.2.1), `StrictModes no`, `HostKey /etc/ssh/ssh_host_ed25519_key` (+ PEM RSA & ECDSA), duplicate `/Library/LaunchDaemons/com.openssh.sshd.plist` cleanup, `/var/empty` + `/var/log` setup, and automatic `~/.ssh/id_*.pub` installation into `/var/root/.ssh/authorized_keys`.
      - Verified live on hardware: instant passwordless ED25519 root shell (`-sh-4.0#`) via `./ios6-6plus.sh ssh`.
+  7. **Modern 122+ Root CA TrustStore & Safari/Profile Certificate Install Fix (`scripts/_truststore_n56.py` + `scripts/15_fix_certs_n56.sh` + `./ios6-6plus.sh fix-certs`):**
+     - Root-caused `tlsroot.litten.ca` "Unable to Verify / Cannot Install": `/private/var/Keychains/TrustStore.sqlite3` was previously owned by `root:wheel (0:0)` (unwritable by `_securityd` UID `64`) and shipped only 5 Root CAs (missing 117+ modern Mozilla roots).
+     - Built pure-Python iOS 6 `TrustStore.sqlite3` generator (`scripts/_truststore_n56.py`, verified 5/5 byte-for-byte against iOS 6 `securityd` normalized DER Subject + unrestricted `tset` plist) merging all **122+ modern Mozilla + Apple Root CAs** (`ISRG X1/X2`, `DigiCert G2–G5`, `GTS Root R1/R3/R4`, `Apple Root CA G2/G3`, `Sectigo/USERTrust`, `GlobalSign`, `Amazon`, `Microsoft`, `SSL.com`) while preserving user certs, fixed `/private/var/Keychains` (`64:64`) & `/private/var/mobile/Library/ConfigurationProfiles` (`501:501`) ownership in both `_rootfs_helper_n56.py` and `./ios6-6plus.sh fix-certs` (Live / Ramdisk / `--dfu` / `--inspect`).
 - **Packaging, Native GTK3 Desktop GUI & Public GitHub Release — COMPLETE:**
   * Unified all 20 workflows into `./ios6-6plus.sh` (`gui`, `setup`, `download-ipsw`, `fetch-im4m`, `build-boot`, `build-rootfs`, `ramdisk`, `flash`, `boot`, `boot-minimal`, `ui-fix`, `install-appsync`, `fix-video`, `fix-cydia`, `fix-ssh`, `ssh`, `rescue`, `logs`, `usb-help`, `status`).
   * Unified all live-verified hardware fixes directly into the fresh RootFS installer & auditor (`scripts/_rootfs_helper_n56.py`, `scripts/07_verify_rootfs.py`, `scripts/05_audit_kernel_n56.py`, `scripts/11_deploy_ui_fix_n56.sh`): mandatory TRUE 4 KB `skeuse_tweaks.dylib`, mandatory 32-bit `armv7s` BearSSL HTTPS (`n56_apt_http`) + `90n56-apt` + dead legacy repo filtering, duplicate `/Library/LaunchDaemons/com.openssh.sshd.plist` removal + `UsePrivilegeSeparation no` + Ed25519/PEM keys, standalone `05_audit_kernel_n56.py --profile all` and standalone `sudo ./.venv/bin/python3 scripts/07_verify_rootfs.py` read-only DMG verification.

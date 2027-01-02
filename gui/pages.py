@@ -674,7 +674,19 @@ class MaintenancePage(_PageBase):
         )
         self.body.pack_start(c3, False, False, 0)
 
-        # Section 4: Ramdisk Rescue & Debug Logs
+        # Section 4: Modern Root CA Certificates & Profile Installer (tlsroot fix)
+        c3b, b3b = self._card("p6_c3b_title", "p6_c3b_desc")
+        b3b.pack_start(
+            _flow_row([
+                self._t_btn("btn_certs_live", lambda *_: self._run_target("./ios6-6plus.sh fix-certs"), "btn-success"),
+                self._t_btn("btn_certs_dfu", lambda *_: dock.run_main("./ios6-6plus.sh fix-certs --dfu"), "btn-primary"),
+                self._t_btn("btn_certs_insp", lambda *_: self._run_target("./ios6-6plus.sh fix-certs --inspect"), "action-btn"),
+            ]),
+            False, False, 0,
+        )
+        self.body.pack_start(c3b, False, False, 0)
+
+        # Section 5: Ramdisk Rescue & Debug Logs
         c4, b4 = self._card("p6_c4_title", "p6_c4_desc", variant="card-warn")
         b4.pack_start(
             _flow_row([
