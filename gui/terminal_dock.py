@@ -8,6 +8,7 @@ from pathlib import Path
 
 import gi
 
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte  # noqa: E402
@@ -40,19 +41,17 @@ def _feed(term: Vte.Terminal, text: str) -> None:
 def _spawn_bash(term: Vte.Terminal, cwd: Path) -> None:
     argv = ["/bin/bash", "--login"]
     try:
-        term.spawn_async(
+        term.spawn_sync(
             Vte.PtyFlags.DEFAULT,
             str(cwd),
             argv,
             None,
             GLib.SpawnFlags.DEFAULT,
-            None,
-            -1,
             None,
             None,
             None,
         )
-    except TypeError:
+    except (AttributeError, TypeError):
         term.spawn_async(
             Vte.PtyFlags.DEFAULT,
             str(cwd),
@@ -62,7 +61,7 @@ def _spawn_bash(term: Vte.Terminal, cwd: Path) -> None:
             None,
             -1,
             None,
-            None,
+            lambda *_: None,
         )
 
 
