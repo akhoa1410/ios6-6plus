@@ -712,3 +712,56 @@ class MaintenancePage(_PageBase):
             self.logs_label.set_text(tr(self._lang, "logs_recent", items=", ".join(st.recent_logs[:5])))
         else:
             self.logs_label.set_text(tr(self._lang, "logs_empty"))
+
+
+# ---------------------------------------------------------------------------
+# Page 7: Credits & About
+# ---------------------------------------------------------------------------
+
+class CreditsPage(_PageBase):
+    REPO_URL = "https://github.com/akhoa1410/ios6-6plus"
+
+    def __init__(self, dock: TerminalDock, app_ctx) -> None:
+        super().__init__(dock, app_ctx, "p7_title", "p7_sub")
+
+        # Card 1: Project Owner (akhoa1410) & Antigravity Assistance
+        c1, b1 = self._card("p7_c1_title", variant="card-info")
+        l1 = self._t_lbl("p7_c1_body", "guide-body")
+        l1.set_selectable(True)
+        b1.pack_start(l1, False, False, 0)
+        b1.pack_start(
+            _flow_row([
+                self._t_btn("btn_open_github", lambda *_: self._open_url(self.REPO_URL), "btn-primary"),
+                self._t_btn("btn_open_readme", lambda *_: self._open_path(ROOT / "README.md"), "action-btn"),
+                self._t_btn("btn_open_license", lambda *_: self._open_path(ROOT / "LICENSE"), "action-btn"),
+            ]),
+            False, False, 0,
+        )
+        self.body.pack_start(c1, False, False, 0)
+
+        # Card 2: Upstream iOS 6 / A8 Projects
+        c2, b2 = self._card("p7_c2_title")
+        l2 = self._t_lbl("p7_c2_body", "guide-body")
+        l2.set_selectable(True)
+        b2.pack_start(l2, False, False, 0)
+        self.body.pack_start(c2, False, False, 0)
+
+        # Card 3: Core Exploit, Crypto, Jailbreak & Linux Tooling
+        c3, b3 = self._card("p7_c3_title")
+        l3 = self._t_lbl("p7_c3_body", "guide-body")
+        l3.set_selectable(True)
+        b3.pack_start(l3, False, False, 0)
+        self.body.pack_start(c3, False, False, 0)
+
+        # Card 4: Original N56AP Engineering & License
+        c4, b4 = self._card("p7_c4_title")
+        l4 = self._t_lbl("p7_c4_body", "guide-body")
+        l4.set_selectable(True)
+        b4.pack_start(l4, False, False, 0)
+        self.body.pack_start(c4, False, False, 0)
+
+    def _open_url(self, url: str) -> None:
+        opener = shutil.which("xdg-open")
+        if opener:
+            subprocess.Popen([opener, url])
+

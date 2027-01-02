@@ -531,7 +531,10 @@ ios6-6plus/
 
 ---
 
-## Upstream Credits & Acknowledgments
+## Author, Credits & Acknowledgments
+
+- **Project Owner & Maintainer:** **`akhoa1410`** ([`github.com/akhoa1410/ios6-6plus`](https://github.com/akhoa1410/ios6-6plus)) — real-hardware testing, bring-up, debugging, and packaging on iPhone 6 Plus (`N56AP`) + Linux Mint x86_64.
+- **AI Engineering Assistance:** Built with heavy engineering assistance from **Antigravity** (Google DeepMind) — honestly, being broke and not owning a Mac/Xcode made relying on it essential to port, debug, and audit everything natively on Linux.
 
 This port builds directly upon the foundational research and open-source work of:
 - **[Skeuse](https://github.com/KiwiOnGit/Skeuse)** (KiwiOnGit) — iOS 6.1.4 on XNU 10.2.1 architecture, `skeuse_mtlcd`, `skeuse_tlsd`, `@3x` artwork/layout fixes, `hfsx`, `skeuse_gpt.py`.
@@ -539,6 +542,7 @@ This port builds directly upon the foundational research and open-source work of
 - **[n0ir](https://github.com/Dani-error/n0ir)** (Dani-error) — Apple A8 (`n102ap`) kernel & firmware reference, Darwin SDK headers, and no-SEP tooling.
 - **[ios6-iphone5s](https://github.com/RosemGuy/ios6-iphone5s)** (RosemGuy) — Native Linux workflow, `cache_4k_5s.py` 4 KB page-size restoration, `libA5sLockbot`, `libA5sInstall`, and `a5s_wifi_link`.
 - **[Legacy-iOS-Kit](https://github.com/LukeZGD/Legacy-iOS-Kit)** (LukeZGD) — Prebuilt Linux x86_64 DFU/IMG4/iBoot/TSS binaries and `sshtars`.
+- **Core Tooling & Libraries:** `checkm8` (axi0mX), `gaster` (0x7ff), `libirecovery` / `libimobiledevice` / `usbmuxd`, `img4lib` (xerub), `img4tool` (tihmstar), `ldid` (saurik / ProcursusTeam), `KPlooshFinder` (plooshi), **BearSSL** (Thomas Pornin), Cydia & Cydia Substrate (saurik), OpenSSH, LLVM `clang`/`ld64.lld`, `pyimg4`, `Capstone`, `LIEF`, `Keystone`, `GTK3`/`VTE`.
 
 ---
 

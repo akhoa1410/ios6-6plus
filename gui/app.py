@@ -24,6 +24,7 @@ from gui.i18n import tr  # noqa: E402
 from gui.pages import (  # noqa: E402
     BootSshPage,
     BuildPage,
+    CreditsPage,
     DashboardPage,
     FlashPage,
     MaintenancePage,
@@ -40,6 +41,7 @@ NAV_ITEMS = [
     ("build", "nav_build", "nav_build_sub"),
     ("flash", "nav_flash", "nav_flash_sub"),
     ("maint", "nav_maint", "nav_maint_sub"),
+    ("credits", "nav_credits", "nav_credits_sub"),
 ]
 
 
@@ -241,6 +243,7 @@ class Ios6ToolkitApp(Gtk.Application):
             "build": BuildPage(self.dock, self),
             "flash": FlashPage(self.dock, self),
             "maint": MaintenancePage(self.dock, self),
+            "credits": CreditsPage(self.dock, self),
         }
         for key, widget in self._pages.items():
             self.stack.add_named(widget, key)

@@ -30,6 +30,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "nav_flash_sub": "Write 3 GB RootFS to NAND",
         "nav_maint": "Repair",
         "nav_maint_sub": "UI, Cydia, SSH, rescue & logs",
+        "nav_credits": "Credits",
+        "nav_credits_sub": "Author, AI help, upstream & license",
 
         # Terminal Dock
         "term_title": "Console (interactive sudo, SSH, FLASH-N56AP)",
@@ -245,6 +247,69 @@ STRINGS: dict[str, dict[str, str]] = {
         "btn_logs": "Collect Debug & 10 Crash Logs",
         "logs_recent": "Recent log folders: {items}",
         "logs_empty": "Recent log folders: (none)",
+
+        # Page 7: Credits & About
+        "p7_title": "Credits & About",
+        "p7_sub": "Project ownership, honest acknowledgments, upstream research, open-source tooling & license.",
+        "p7_c1_title": "1. Project Owner & Development Story",
+        "p7_c1_body": (
+            "Project Owner & Maintainer:  akhoa1410\n"
+            "GitHub Repository:           https://github.com/akhoa1410/ios6-6plus\n"
+            "Target Hardware:             iPhone 6 Plus (iPhone7,1 / N56AP) — Apple A8 T7000 • True 4 KB • no-SEP\n"
+            "Host Platform:               Native Linux x86_64 (Linux Mint / Ubuntu, zero macOS/Xcode required)\n\n"
+            "AI Engineering Assistance — Antigravity (Google DeepMind):\n"
+            "Built, tested, and verified on a real physical iPhone 6 Plus by akhoa1410 with heavy assistance "
+            "from Antigravity. Saying it straight: I'm broke as hell so I used Antigravity instead of buying a Mac "
+            "or hiring help — and together we ported, debugged, audited (0 errors), and polished this entire "
+            "native Linux toolkit from scratch."
+        ),
+        "p7_c2_title": "2. Upstream iOS 6 / Apple A8 Open-Source Projects",
+        "p7_c2_body": (
+            "• Skeuse (KiwiOnGit — github.com/KiwiOnGit/Skeuse)\n"
+            "  Core iOS 6.1.4 on XNU 10.2.1 architecture, skeuse_mtlcd, skeuse_tlsd, 5.5\" @3x artwork/layout "
+            "foundation, CA_DISABLE_DETACHED=1, hfsx, and skeuse_gpt.py.\n\n"
+            "• DoubleSix (calvinkNT & Edqsws Linux port — github.com/Edqsws/DoubleSix)\n"
+            "  Apple A8 (T7000) PowerVR GX6450 graphics stack, IMX237 Athena camera plugin, FFmpeg NEON H.264 "
+            "decoder, doublesix_oscar (M8), doublesix_appport, and modal/splash/keyboard layout hooks.\n\n"
+            "• n0ir (Dani-error — github.com/Dani-error/n0ir)\n"
+            "  Apple A8 (n102ap) XNU 10.2.1 kernel & firmware reference, Darwin SDK headers, offline OpenSSH/OpenSSL "
+            "vendor packages, and pure no-SEP workflow reference.\n\n"
+            "• ios6-iphone5s (RosemGuy — github.com/RosemGuy/ios6-iphone5s)\n"
+            "  Native Linux x86_64 workflow, cache_4k_5s.py 4 KB dyld_shared_cache restoration, libA5sLockbot, "
+            "libA5sInstall base, and a5s_wifi_link.\n\n"
+            "• Legacy-iOS-Kit (LukeZGD — github.com/LukeZGD/Legacy-iOS-Kit)\n"
+            "  Prebuilt Linux x86_64 DFU, IMG4, iBoot, HFS+ and TSS binaries plus sshtars."
+        ),
+        "p7_c3_title": "3. Core Exploit, Cryptographic, Jailbreak & Linux Tooling",
+        "p7_c3_body": (
+            "• BootROM / IMG4 / Signing:  checkm8 (axi0mX), gaster (0x7ff), libirecovery / libimobiledevice / usbmuxd "
+            "(libimobiledevice team), img4lib (xerub), img4tool (tihmstar), iBoot64Patcher v2 (LukeZGD), "
+            "ldid (saurik / ProcursusTeam), KPlooshFinder (plooshi).\n"
+            "• TLS & Jailbreak Ecosystem: BearSSL (Thomas Pornin — powering skeuse_tlsd & native 32-bit armv7s "
+            "n56_apt_http HTTPS), Cydia & Cydia Substrate (Jay Freeman / saurik), OpenSSH (OpenBSD Project).\n"
+            "• Native Linux Toolchain:    LLVM clang & ld64.lld, Python (pyimg4, Capstone, LIEF, Keystone, Pillow, "
+            "PyGObject GTK3 + VTE 2.91), hfsprogs, dmg2img, p7zip, zstd, curl, sshpass.\n"
+            "• Icon Attribution:          Classic iOS 6 (2012) logo fetched from Wikimedia Commons for visual recognition."
+        ),
+        "p7_c4_title": "4. Original N56AP Engineering in ios6-6plus & License",
+        "p7_c4_body": (
+            "What akhoa1410 + Antigravity built & fixed specifically for iPhone 6 Plus (N56AP):\n"
+            "• Strict N56AP-only 4 KB pipeline (blocks N66/N66m/N61/A9), 05_audit_kernel_n56.py (0-error branch/ADRP/IMG4 "
+            "auditor) & 07_verify_rootfs.py (8-point independent RootFS auditor).\n"
+            "• Pure-Python 32-bit armv7s Mach-O linker (_macho32_ld.py: DYLIB/EXECUTE/BUNDLE) & fixed SHA1/SHA256 "
+            "ad-hoc CodeDirectory signer (0 bad page hashes across all 10 N56AP binaries).\n"
+            "• SkeuseFullScreen.dylib v3.4 (caller-aware @2x Retina HD game scaler, 60 FPS CAEAGLLayer queue, 0 ms "
+            "SpringBoard app-delete fix) + Settings → N56AP Display (N56Display.bundle).\n"
+            "• TRUE 4 KB skeuse_tweaks.dylib (fixes 16 KB _poke self-unmap SIGBUS on WinterBoard/Activator/RocketBootstrap), "
+            "native 32-bit BearSSL TLS 1.2 n56_apt_http + 90n56-apt, Native AppSync v2 + Veteris shim, H.264 Athena "
+            "video recording fix, OpenSSH 6.7p1 live fix (UsePrivilegeSeparation no + Ed25519), non-destructive Ramdisk "
+            "Rescue, unified CLI (ios6-6plus.sh) & this native Linux GTK3 + VTE Desktop GUI with 9-stage Beginner Guide.\n\n"
+            "License: GNU General Public License v2.0 or later (GPL-2.0-or-later).\n"
+            "Redistribution Notice: Contains zero Apple firmware, IPSWs, DMGs, kernelcaches, kexts, or decryption keys."
+        ),
+        "btn_open_github": "Open GitHub (akhoa1410/ios6-6plus)",
+        "btn_open_readme": "Open README.md",
+        "btn_open_license": "Open LICENSE",
     },
     "vi": {
         # Header & Sidebar
@@ -274,6 +339,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "nav_flash_sub": "Đổ RootFS 3 GB xuống NAND",
         "nav_maint": "Bảo trì",
         "nav_maint_sub": "UI, Cydia, SSH, cứu hộ, logs",
+        "nav_credits": "Ghi công",
+        "nav_credits_sub": "Tác giả, Antigravity, nguồn & giấy phép",
 
         # Terminal Dock
         "term_title": "Console (hỗ trợ sudo, SSH, FLASH-N56AP)",
@@ -489,6 +556,69 @@ STRINGS: dict[str, dict[str, str]] = {
         "btn_logs": "Thu thập Debug & 10 Crash Logs",
         "logs_recent": "Thư mục log gần đây: {items}",
         "logs_empty": "Thư mục log gần đây: (chưa có)",
+
+        # Page 7: Credits & About
+        "p7_title": "Ghi công & Thông tin dự án (Credits)",
+        "p7_sub": "Chủ dự án, lời cảm ơn thẳng thắn, các dự án nguồn mở nền tảng, công cụ Linux & giấy phép.",
+        "p7_c1_title": "1. Chủ dự án & Câu chuyện phát triển",
+        "p7_c1_body": (
+            "Chủ dự án & Người duy trì:   akhoa1410\n"
+            "Kho mã nguồn GitHub:         https://github.com/akhoa1410/ios6-6plus\n"
+            "Thiết bị mục tiêu:           iPhone 6 Plus (iPhone7,1 / N56AP) — Apple A8 T7000 • Trang 4 KB • no-SEP\n"
+            "Hệ điều hành build:          Linux x86_64 thuần (Linux Mint / Ubuntu, không cần macOS/Xcode)\n\n"
+            "Trợ giúp kỹ thuật từ AI — Antigravity (Google DeepMind):\n"
+            "Dự án do akhoa1410 làm chủ, trực tiếp chạy và kiểm thử trên máy thật iPhone 6 Plus, với sự trợ giúp "
+            "rất nhiều từ Antigravity. Nói thẳng luôn là tôi nghèo vl nên mới xài nó thay vì mua Mac/Xcode hay "
+            "thuê người làm — vậy mà hai bên vẫn cùng nhau port, gỡ lỗi phần cứng, kiểm toán đạt 0 lỗi và hoàn "
+            "thiện trọn bộ công cụ chạy thuần trên Linux Mint từ đầu đến cuối."
+        ),
+        "p7_c2_title": "2. Các dự án nguồn mở nền tảng (Upstream iOS 6 / Apple A8)",
+        "p7_c2_body": (
+            "• Skeuse (KiwiOnGit — github.com/KiwiOnGit/Skeuse)\n"
+            "  Kiến trúc cốt lõi iOS 6.1.4 trên XNU 10.2.1, skeuse_mtlcd, skeuse_tlsd, nền tảng giao diện/artwork "
+            "5.5\" @3x, CA_DISABLE_DETACHED=1, hfsx và skeuse_gpt.py.\n\n"
+            "• DoubleSix (calvinkNT & bản port Linux của Edqsws — github.com/Edqsws/DoubleSix)\n"
+            "  Ngăn xếp đồ họa Apple A8 (T7000) PowerVR GX6450, plugin camera Athena IMX237, giải mã H.264 NEON "
+            "FFmpeg, doublesix_oscar (M8), doublesix_appport và hook bố cục modal/splash/bàn phím.\n\n"
+            "• n0ir (Dani-error — github.com/Dani-error/n0ir)\n"
+            "  Tham chiếu kernel & firmware Apple A8 (n102ap) trên XNU 10.2.1, header Darwin SDK, gói OpenSSH/OpenSSL "
+            "offline và phương pháp no-SEP.\n\n"
+            "• ios6-iphone5s (RosemGuy — github.com/RosemGuy/ios6-iphone5s)\n"
+            "  Quy trình Linux x86_64 thuần, cache_4k_5s.py khôi phục dyld_shared_cache 4 KB, libA5sLockbot, "
+            "nền tảng libA5sInstall và a5s_wifi_link.\n\n"
+            "• Legacy-iOS-Kit (LukeZGD — github.com/LukeZGD/Legacy-iOS-Kit)\n"
+            "  Bộ binary dựng sẵn cho Linux x86_64 (DFU, IMG4, iBoot, HFS+, TSS) cùng gói sshtars."
+        ),
+        "p7_c3_title": "3. Công cụ Exploit, Mật mã, Jailbreak & Hệ sinh thái Linux",
+        "p7_c3_body": (
+            "• BootROM / IMG4 / Ký số:    checkm8 (axi0mX), gaster (0x7ff), libirecovery / libimobiledevice / usbmuxd "
+            "(đội ngũ libimobiledevice), img4lib (xerub), img4tool (tihmstar), iBoot64Patcher v2 (LukeZGD), "
+            "ldid (saurik / ProcursusTeam), KPlooshFinder (plooshi).\n"
+            "• TLS & Hệ sinh thái Cydia:  BearSSL (Thomas Pornin — chạy trong skeuse_tlsd & n56_apt_http HTTPS "
+            "32-bit armv7s), Cydia & Cydia Substrate (Jay Freeman / saurik), OpenSSH (OpenBSD Project).\n"
+            "• Công cụ biên dịch Linux:   LLVM clang & ld64.lld, Python (pyimg4, Capstone, LIEF, Keystone, Pillow, "
+            "PyGObject GTK3 + VTE 2.91), hfsprogs, dmg2img, p7zip, zstd, curl, sshpass.\n"
+            "• Biểu tượng ứng dụng:       Logo iOS 6 gốc (2012) lấy từ Wikimedia Commons để dễ nhận diện."
+        ),
+        "p7_c4_title": "4. Đóng góp riêng cho N56AP trong ios6-6plus & Giấy phép",
+        "p7_c4_body": (
+            "Những phần akhoa1410 + Antigravity tự xây dựng & vá riêng cho iPhone 6 Plus (N56AP):\n"
+            "• Quy trình khóa cứng N56AP 4 KB (chặn tuyệt đối N66/N66m/N61/A9), trình kiểm toán 05_audit_kernel_n56.py "
+            "(0 lỗi lệnh nhảy/ADRP/IMG4) & 07_verify_rootfs.py (kiểm toán độc lập 8 hạng mục RootFS).\n"
+            "• Trình liên kết Mach-O 32-bit thuần Python (_macho32_ld.py: DYLIB/EXECUTE/BUNDLE) & bộ ký ad-hoc "
+            "SHA1/SHA256 chuẩn hóa (0 lỗi hash trang trên toàn bộ 10 binary N56AP).\n"
+            "• SkeuseFullScreen.dylib v3.4 (tỷ lệ @2x Retina HD thông minh cho game, hàng đợi 60 FPS CAEAGLLayer, "
+            "xóa app 0 ms trên SpringBoard) + Cài đặt → N56AP Display (N56Display.bundle).\n"
+            "• skeuse_tweaks.dylib chuẩn 4 KB thật (dứt điểm SIGBUS trên WinterBoard/Activator/RocketBootstrap), "
+            "n56_apt_http BearSSL TLS 1.2 32-bit + 90n56-apt, Native AppSync v2 + shim Veteris, vá quay video H.264 "
+            "Athena, sửa OpenSSH 6.7p1 (UsePrivilegeSeparation no + Ed25519), Cứu hộ Ramdisk không mất dữ liệu, "
+            "CLI hợp nhất (ios6-6plus.sh) & App GUI GTK3 + VTE kèm Hướng dẫn Người mới 9 giai đoạn.\n\n"
+            "Giấy phép: GNU General Public License v2.0 trở lên (GPL-2.0-or-later).\n"
+            "Lưu ý pháp lý: Kho mã nguồn không chứa firmware Apple, IPSW, DMG, kernelcache, kext hay khóa giải mã."
+        ),
+        "btn_open_github": "Mở GitHub (akhoa1410/ios6-6plus)",
+        "btn_open_readme": "Mở README.md",
+        "btn_open_license": "Mở LICENSE",
     },
 }
 
