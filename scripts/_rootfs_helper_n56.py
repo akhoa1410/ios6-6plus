@@ -1131,8 +1131,11 @@ def layer5_usb_tls_ssh_and_fstab(dst: Path, owners: dict, host_ssh_pub: Path | N
         "Port 22\n"
         "ListenAddress 0.0.0.0\n"
         "Protocol 2\n"
+        "HostKey /etc/ssh/ssh_host_ed25519_key\n"
         "HostKey /etc/ssh/ssh_host_rsa_key\n"
         "HostKey /etc/ssh/ssh_host_ecdsa_key\n"
+        "UsePrivilegeSeparation no\n"
+        "StrictModes no\n"
         "PermitRootLogin yes\n"
         "PasswordAuthentication yes\n"
         "PermitEmptyPasswords no\n"
@@ -1141,16 +1144,27 @@ def layer5_usb_tls_ssh_and_fstab(dst: Path, owners: dict, host_ssh_pub: Path | N
         "ChallengeResponseAuthentication no\n"
         "UsePAM no\n"
         "UseDNS no\n"
+        "ClientAliveInterval 30\n"
+        "ClientAliveCountMax 3\n"
+        "LogLevel INFO\n"
         "Subsystem sftp /usr/libexec/sftp-server\n"
     ).encode("utf-8")
     put_file(dst, owners, "private/etc/ssh/sshd_config", sshd_cfg, mode=0o644)
 
+    for d_rel in ("private/var/empty", "private/var/log"):
+        (dst / d_rel).mkdir(parents=True, exist_ok=True)
+        owners[d_rel] = [0, 0, 0o755, stat.S_IFDIR]
+
     keygen = find_tool("ssh-keygen")
     if keygen:
-        for ktype, kfile in (("rsa", "ssh_host_rsa_key"), ("ecdsa", "ssh_host_ecdsa_key")):
+        for ktype, kfile, extra in (
+            ("rsa", "ssh_host_rsa_key", ["-m", "PEM", "-b", "2048"]),
+            ("ecdsa", "ssh_host_ecdsa_key", ["-m", "PEM", "-b", "256"]),
+            ("ed25519", "ssh_host_ed25519_key", []),
+        ):
             kp = ssh_dir / kfile
             if not kp.exists():
-                subprocess.run([keygen, "-q", "-m", "PEM", "-t", ktype, "-N", "", "-f", str(kp)], check=True)
+                subprocess.run([keygen, "-q", *extra, "-t", ktype, "-N", "", "-f", str(kp)], check=True)
                 os.chmod(kp, 0o600)
                 os.chmod(ssh_dir / f"{kfile}.pub", 0o644)
                 owners[f"private/etc/ssh/{kfile}"] = [0, 0, 0o600, stat.S_IFREG]

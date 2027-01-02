@@ -20,6 +20,8 @@
 #   ./ios6-6plus.sh install-appsync    # Deploy Native AppSync v2 + Cydia shim for Veteris (Ramdisk/Live)
 #   ./ios6-6plus.sh fix-video          # Patch N56 AVCaptureSession.plist (disable H4ISP EIS/HDR) for video recording
 #   ./ios6-6plus.sh fix-cydia          # Deploy 4KB skeuse_tweaks + BearSSL TLS 1.2 HTTPS + APT tuning (--dfu/--inspect/--revert)
+#   ./ios6-6plus.sh fix-ssh            # Repair OpenSSH 6.7p1 (UsePrivilegeSeparation no + PEM/Ed25519 keys, --dfu/--inspect)
+#   ./ios6-6plus.sh ssh [host] [port]  # Open interactive SSH shell (default localhost:2222, or <wifi_ip> 22)
 #   ./ios6-6plus.sh rescue             # Diagnose/rescue Cydia black screen via SSH Ramdisk (--inspect/--fix)
 #   ./ios6-6plus.sh logs               # Collect dmesg, syslog, processes, IOReg & 10 latest crash logs
 #   ./ios6-6plus.sh usb-help           # Show Tab 2 (usbmuxd) & Tab 3 (iproxy) helper commands
@@ -310,6 +312,25 @@ cmd_build_rootfs() {
     fi
 }
 
+cmd_ssh() {
+    local host="${1:-localhost}"
+    local port="${2:-}"
+    if [ -z "$port" ]; then
+        if [ "$host" = "localhost" ] || [ "$host" = "127.0.0.1" ]; then
+            port=2222
+        else
+            port=22
+        fi
+    fi
+    say "Connecting SSH -> root@${host}:${port} (default password: alpine)"
+    exec ssh \
+        -o StrictHostKeyChecking=no \
+        -o UserKnownHostsFile=/dev/null \
+        -o HostKeyAlgorithms=+ssh-rsa \
+        -o PubkeyAcceptedKeyTypes=+ssh-rsa \
+        -p "${port}" "root@${host}"
+}
+
 cmd_usbmux_help() {
     cat <<'EOF'
 --- Open 2 extra Terminal tabs for USB SSH (keep both running) ---
@@ -348,13 +369,15 @@ menu() {
  12) Install Native AppSync v2 + Veteris Cydia shim (install-appsync)
  13) Fix video recording (strip H4ISP EIS/HDR in AVCaptureSession.plist)
  14) Fix Cydia tweaks (4KB) + BearSSL HTTPS + APT timeouts (fix-cydia)
- 15) Rescue Cydia black screen / AppSync conflict via Ramdisk (rescue)
- 16) Collect debug logs & 10 latest crash logs (logs)
- 17) Show Tab 2 (usbmuxd) & Tab 3 (iproxy) commands
+ 15) Fix OpenSSH 6.7p1 on Live iOS 6 (UsePrivilegeSeparation no + keys, fix-ssh)
+ 16) Open interactive SSH shell into iPhone (ssh)
+ 17) Rescue Cydia black screen / AppSync conflict via Ramdisk (rescue)
+ 18) Collect debug logs & 10 latest crash logs (logs)
+ 19) Show Tab 2 (usbmuxd) & Tab 3 (iproxy) commands
   0) Exit
 ======================================================================
 EOF
-        read -r -p "Select [0-17]: " choice
+        read -r -p "Select [0-19]: " choice
         case "$choice" in
             1)  cmd_status ;;
             2)  cmd_setup ;;
@@ -381,14 +404,22 @@ EOF
                 else
                     bash "$ROOT/scripts/13_fix_cydia_n56.sh"
                 fi ;;
-            15) read -r -p "Mode: [i]nspect, [f]ix AppSync (default), or [a]ll non-stock tweaks? " rm
+            15) read -r -p "Run via active Ramdisk/Live (Enter) or full DFU boot (type d)? " sm
+                if [ "$sm" = "d" ] || [ "$sm" = "D" ]; then
+                    bash "$ROOT/scripts/14_fix_ssh_n56.sh" --dfu
+                else
+                    bash "$ROOT/scripts/14_fix_ssh_n56.sh"
+                fi ;;
+            16) read -r -p "Host [Enter = localhost:2222, or type Wi-Fi IP]: " shost
+                cmd_ssh "${shost:-localhost}" ;;
+            17) read -r -p "Mode: [i]nspect, [f]ix AppSync (default), or [a]ll non-stock tweaks? " rm
                 case "$rm" in
                     i|I) bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --inspect ;;
                     a|A) bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --fix-all ;;
                     *)   bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --fix ;;
                 esac ;;
-            16) bash "$ROOT/scripts/10_collect_debug_logs.sh" ;;
-            17) cmd_usbmux_help ;;
+            18) bash "$ROOT/scripts/10_collect_debug_logs.sh" ;;
+            19) cmd_usbmux_help ;;
             0)  exit 0 ;;
             *)  echo "Invalid selection." ;;
         esac
@@ -411,6 +442,8 @@ case "${1:-}" in
     install-appsync)  shift; bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --install-appsync "$@" ;;
     fix-video)        shift; bash "$ROOT/scripts/12_rescue_cydia_n56.sh" --fix-video "$@" ;;
     fix-cydia)        shift; bash "$ROOT/scripts/13_fix_cydia_n56.sh" "$@" ;;
+    fix-ssh)          shift; bash "$ROOT/scripts/14_fix_ssh_n56.sh" "$@" ;;
+    ssh)              shift; cmd_ssh "$@" ;;
     rescue)           shift; bash "$ROOT/scripts/12_rescue_cydia_n56.sh" "$@" ;;
     logs)             shift; bash "$ROOT/scripts/10_collect_debug_logs.sh" "$@" ;;
     usb-help)         cmd_usbmux_help ;;

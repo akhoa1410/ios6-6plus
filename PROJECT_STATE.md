@@ -1,7 +1,7 @@
 # PROJECT_STATE — iOS 6.1.4 on iPhone 6 Plus (`iPhone7,1` / `N56AP`)
 
 ## Current Status: COMPLETE & VERIFIED ON REAL HARDWARE (All Subsystems + Fixes Confirmed)
-Last updated: 2027-01-02 14:46 (+07:00)
+Last updated: 2027-01-02 14:58 (+07:00)
 
 ---
 
@@ -35,8 +35,11 @@ Last updated: 2027-01-02 14:46 (+07:00)
      - Fixed pure-Python `adhoc_sign_macho()` CodeDirectory header size bug (`cd_hdr_sz` `44 → 48` bytes matching `>IIIIIIIIIBBBBII`) and added strict per-page SHA1/SHA256 hash verification in `verify_binary()` (`0` bad hashes across all 10 rebuilt N56AP binaries).
      - Built native **32-bit `armv7s`** `/usr/lib/dyld` BearSSL TLS 1.2 HTTPS APT method (`scripts/_n56_apt_http.c` → `work/n56_bins/n56_apt_http`, `362,576 B`, `0` audit errors, passed 6/6 Linux protocol + TLS 1.2 + chunked + redirect + 304 + 3s stall-timeout tests) deployed to `/usr/lib/apt/methods/https` while preserving stock `/usr/lib/apt/methods/http` + `/etc/apt/apt.conf.d/90n56-apt` (`Timeout 15`, `Pipeline-Depth 0`, `Retries 1`).
      - Integrated both into `scripts/_rootfs_helper_n56.py` + `./ios6-6plus.sh fix-cydia` (`scripts/13_fix_cydia_n56.sh`, supports Live iOS 6, active Ramdisk, `--dfu`, `--inspect`, `--revert`).
+  6. **Live iOS 6 OpenSSH 6.7p1 Permanent Fix (`scripts/14_fix_ssh_n56.sh` + `./ios6-6plus.sh fix-ssh` & `ssh` — VERIFIED ON DEVICE):**
+     - Added `UsePrivilegeSeparation no` (prevents OpenSSH 6.7p1 `sandbox`/`chroot` immediate disconnect on XNU 10.2.1), `StrictModes no`, `HostKey /etc/ssh/ssh_host_ed25519_key` (+ PEM RSA & ECDSA), duplicate `/Library/LaunchDaemons/com.openssh.sshd.plist` cleanup, `/var/empty` + `/var/log` setup, and automatic `~/.ssh/id_*.pub` installation into `/var/root/.ssh/authorized_keys`.
+     - Verified live on hardware: instant passwordless ED25519 root shell (`-sh-4.0#`) via `./ios6-6plus.sh ssh`.
 - **Packaging & Public GitHub Release — COMPLETE:**
-  * Unified all 17 workflows into `./ios6-6plus.sh` (`setup`, `download-ipsw`, `fetch-im4m`, `build-boot`, `build-rootfs`, `ramdisk`, `flash`, `boot`, `boot-minimal`, `ui-fix`, `install-appsync`, `fix-video`, `fix-cydia`, `rescue`, `logs`, `usb-help`, `status`).
+  * Unified all 19 workflows into `./ios6-6plus.sh` (`setup`, `download-ipsw`, `fetch-im4m`, `build-boot`, `build-rootfs`, `ramdisk`, `flash`, `boot`, `boot-minimal`, `ui-fix`, `install-appsync`, `fix-video`, `fix-cydia`, `fix-ssh`, `ssh`, `rescue`, `logs`, `usb-help`, `status`).
   * Public English repository: `https://github.com/akhoa1410/ios6-6plus` (`GPL-2.0-or-later`, zero Apple blobs/keys/personal paths).
 
 ---

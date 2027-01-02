@@ -364,6 +364,16 @@ Default root password is **`alpine`** (change it with `passwd` after first login
 ### Built-in Maintenance Subcommands
 
 ```bash
+# Open an interactive root SSH shell directly into Live iOS 6 (no known_hosts / algorithm errors):
+./ios6-6plus.sh ssh                    # Over USB (localhost:2222 via iproxy 2222 22)
+./ios6-6plus.sh ssh <IPHONE_WIFI_IP>   # Over Wi-Fi (port 22, no cable/iproxy needed)
+
+# Repair OpenSSH 6.7p1 on Live iOS 6 (UsePrivilegeSeparation no, StrictModes no, PEM RSA/ECDSA + Ed25519
+# host keys, remove duplicate LaunchDaemon plist, auto-install ~/.ssh/id_*.pub):
+./ios6-6plus.sh fix-ssh                # Active SSH Ramdisk or Live iOS 6
+./ios6-6plus.sh fix-ssh --dfu          # Full DFU flow (boots Ramdisk -> repairs NAND -> unmounts)
+./ios6-6plus.sh fix-ssh --inspect      # Read-only diagnosis (sshd.log, sshd_config, keys, plists)
+
 # Hot-deploy updated 5.5" SkeuseFullScreen.dylib v3.4 + N56Display.bundle over live USB SSH + Respring (~3 s)
 ./ios6-6plus.sh ui-fix
 
@@ -435,6 +445,7 @@ Every issue below was encountered during end-to-end Linux build, NAND flashing, 
 | 12 | **Native Linux cross-linking & reproducibility gaps** | Needed `MH_BUNDLE` linking for Settings bundles on Linux, `pylzss`/`Pillow`/`zstandard` in `.venv`, real `dyld_shared_cache` dylib resolution, and 1-command IPSW/IM4M/tool setup without macOS. | Added `MH_BUNDLE` support to `scripts/_macho32_ld.py`, pure-Python SHA1+SHA256 ad-hoc signing fallback, real DSC indexing (`573` armv7s + `1,203` arm64) in `07_verify_rootfs.py`, plus `./ios6-6plus.sh download-ipsw`, `fetch-im4m`, and automatic `Legacy-iOS-Kit` binary discovery. |
 | 13 | **WinterBoard / Activator / RocketBootstrap `SIGBUS` crash & boot hang (`lsd` / `SpringBoard`)** | DoubleSix's 16 KB `skeuse_tweaks.dylib` aligned `_poke()` to `~0x3fffUL` (16 KB). On N56AP's true 4 KB kernel, 75% of ASLR slides placed `_poke` (`+0x3910`) and `_skeuse_tramp_pool` (`+0x4000`) inside the same 16 KB block, causing `_poke()` to strip `VM_PROT_EXECUTE` from its own code page at `svc #0x80` on the very first `MSHookFunction()` call. | Rebuilt TRUE 4 KB `skeuse_tweaks.dylib` (`scripts/_build_n56_bins.py`): `_poke()` uses exact 4 KB `~0xfffUL` pages (`bfc #0,#0xc`), `_skeuse_tramp_pool` is expanded to 32 KB (1,024 hook slots) and isolated on dedicated 4 KB pages (`0x5000..0xd000`), and `SkeuseFullScreen` is protected in `leave_out()`. Verified live on hardware with WinterBoard, Activator, RocketBootstrap, Flipswitch, Cylinder & KillBackground all running together. |
 | 14 | **Cydia APT stalls, modern TLS 1.2 HTTPS repos & `SIGKILL` (signal 9) on self-signed executables** | Stock `apt7-lib` defaulted to HTTP pipelining without hard timeouts, iOS 6 `CFNetwork` only supports TLS 1.0, and pure-Python `adhoc_sign_macho()` had `cd_hdr_sz = 44` instead of `48` (shifting CodeDirectory `hashOffset` by 4 bytes → `SIGKILL` on `execve`). | Fixed `cd_hdr_sz = 48` + enforced per-page SHA1/SHA256 hash verification in `verify_binary()` (`0` bad hashes), built native 32-bit `armv7s` BearSSL TLS 1.2 `n56_apt_http` (`scripts/_n56_apt_http.c`, 6/6 Linux protocol + TLS 1.2 + timeout unit tests passed) for `/usr/lib/apt/methods/https` while preserving stock `/usr/lib/apt/methods/http` + `/etc/apt/apt.conf.d/90n56-apt` (`Timeout 15`, `Pipeline-Depth 0`), and added `./ios6-6plus.sh fix-cydia` (`--dfu`/`--inspect`/`--revert`). |
+| 15 | **Live iOS 6 OpenSSH 6.7p1 accepts TCP port 22 then disconnects/errors immediately** | OpenSSH 6.7p1 defaults to `UsePrivilegeSeparation sandbox`, which fails on iOS 6 / XNU 10.2.1 (`chroot`/`sandbox_init`) unless explicitly disabled (as in Saurik's stock `sshd_config`), and lacked an `Ed25519` host key for modern Linux OpenSSH 9.x clients. | Added `UsePrivilegeSeparation no`, `StrictModes no`, `HostKey /etc/ssh/ssh_host_ed25519_key` (+ PEM RSA & ECDSA), and `/var/empty` + `/var/log` creation to `_rootfs_helper_n56.py` and `scripts/14_fix_ssh_n56.sh` (`./ios6-6plus.sh fix-ssh [--dfu]` + `./ios6-6plus.sh ssh`), verified live with instant passwordless ED25519 root shell (`-sh-4.0#`). |
 
 ---
 
@@ -480,6 +491,7 @@ ios6-6plus/
     ├── 11_deploy_ui_fix_n56.sh       # Live / Ramdisk deployer for 5.5" UI v3.4, N56Display & SSH PEM keys
     ├── 12_rescue_cydia_n56.sh        # Non-destructive Cydia tweak / AppSync rescuer & video/appsync fixer
     ├── 13_fix_cydia_n56.sh           # Live / Ramdisk / --dfu deployer for 4 KB skeuse_tweaks + BearSSL HTTPS + APT tuning
+    ├── 14_fix_ssh_n56.sh             # Live / Ramdisk / --dfu OpenSSH 6.7p1 repair (UsePrivilegeSeparation no + Ed25519/PEM keys)
     ├── _n56_apt_http.c               # Native 32-bit armv7s BearSSL TLS 1.2 HTTP/HTTPS APT acquisition method
     ├── _macho32_ld.py                # Pure-Python armv7s Mach-O 32-bit linker (DYLIB/EXECUTE/BUNDLE)
     ├── _build_n56_bins.py            # Native Linux cross-compiler & CS verifier for 10 N56AP Mach-O binaries
