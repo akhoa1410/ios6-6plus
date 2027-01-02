@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # scripts/11_deploy_ui_fix_n56.sh
-# Day truc tiep SkeuseFullScreen.dylib v2 (5.5" 360x640pt @3x) + sua khoa PEM
+# Day truc tiep SkeuseFullScreen.dylib v3.7 (5.5" 360x640pt @3x) + sua khoa PEM
 # cho OpenSSH 6.7p1 tren iPhone 6 Plus (KHONG CAN FLASH LAI!).
 #
 # Ho tro 3 che do:
 #   1. Live qua USB iproxy  : bash scripts/11_deploy_ui_fix_n56.sh
 #   2. Live qua Wi-Fi IP    : bash scripts/11_deploy_ui_fix_n56.sh --host 192.168.x.x --port 22
 #   3. Qua SSH Ramdisk      : bash scripts/11_deploy_ui_fix_n56.sh --ramdisk
-#      (mount /dev/disk0s2 & /dev/disk0s1, cai SkeuseFullScreen.dylib v2 + sinh khoa
+#      (mount /dev/disk0s2 & /dev/disk0s1, cai SkeuseFullScreen.dylib v3.7 + sinh khoa
 #       host PEM cho OpenSSH 6.7p1 + /var/empty, unmount sach trong 5 giay!)
 # ==============================================================================
 set -euo pipefail
@@ -39,12 +39,8 @@ while [ $# -gt 0 ]; do
 done
 
 [ -s "${DYLIB}" ] || { echo "[FAIL] Thieu ${DYLIB}. Chay ./.venv/bin/python3 scripts/_build_n56_bins.py" >&2; exit 1; }
-if [ -x "${LDID}" ]; then
-    "${LDID}" -S "${DYLIB}"
-    if [ -s "${BUNDLE_DIR}/N56Display" ]; then
-        "${LDID}" -S "${BUNDLE_DIR}/N56Display"
-    fi
-fi
+# SkeuseFullScreen.dylib & N56Display da duoc ky ad-hoc & kiem toan 0 loi CodeDirectory trong _build_n56_bins.py
+# (khong chay ldid -S in-place len work/n56_bins/ de giu dung SHA256 trong manifest.json).
 
 SSH_OPTS=(
     -o StrictHostKeyChecking=no
@@ -92,7 +88,7 @@ if [ "${RAMDISK_MODE}" -eq 1 ]; then
     rssh "set -e; /sbin/umount /mnt1 2>/dev/null || true; /sbin/umount /mnt2 2>/dev/null || true; /bin/mkdir -p /mnt1 /mnt2; /sbin/fsck_hfs -fy ${SYS_R}; /sbin/fsck_hfs -fy ${DATA_R} || true; /sbin/mount_hfs ${SYS_B} /mnt1; /sbin/mount_hfs ${DATA_B} /mnt2"
 
     DST_DIR="/mnt1/Library/MobileSubstrate/DynamicLibraries"
-    echo "=== [1/4] Cap nhat SkeuseFullScreen.dylib v3 ($(stat -c %s "${DYLIB}") B) ==="
+    echo "=== [1/4] Cap nhat SkeuseFullScreen.dylib v3.7 ($(stat -c %s "${DYLIB}") B) ==="
     rssh "/bin/cp -f ${DST_DIR}/SkeuseFullScreen.dylib ${DST_DIR}/SkeuseFullScreen.dylib.bak 2>/dev/null || true"
     cat "${DYLIB}" | rssh "/bin/cat > ${DST_DIR}/SkeuseFullScreen.dylib && /bin/chmod 755 ${DST_DIR}/SkeuseFullScreen.dylib && /usr/sbin/chown 0:0 ${DST_DIR}/SkeuseFullScreen.dylib"
     cat "${PLIST}" | rssh "/bin/cat > ${DST_DIR}/SkeuseFullScreen.plist && /bin/chmod 644 ${DST_DIR}/SkeuseFullScreen.plist && /usr/sbin/chown 0:0 ${DST_DIR}/SkeuseFullScreen.plist"
@@ -122,7 +118,7 @@ echo '  [*] a5s_wifi_dhcp.log:'; /usr/bin/tail -n 5 /mnt2/tmp/a5s_wifi_dhcp.log 
 
     echo ""
     echo "=============================================================================="
-    echo " [XONG] Da cai SkeuseFullScreen.dylib v3 + Settings -> N56AP Display!"
+    echo " [XONG] Da cai SkeuseFullScreen.dylib v3.7 + Settings -> N56AP Display!"
     echo " Bay gio dua may ve DFU va boot lai ban full:"
     echo "   ./ios6-6plus.sh boot"
     echo "=============================================================================="
@@ -131,7 +127,7 @@ fi
 
 # Che do Live iOS 6 (qua USB iproxy hoac Wi-Fi IP)
 DST_DIR="/Library/MobileSubstrate/DynamicLibraries"
-echo "=== [1/4] Sao luu ban cu & day SkeuseFullScreen.dylib v3 ($(stat -c %s "${DYLIB}") B) ==="
+echo "=== [1/4] Sao luu ban cu & day SkeuseFullScreen.dylib v3.7 ($(stat -c %s "${DYLIB}") B) ==="
 rssh "cp -f ${DST_DIR}/SkeuseFullScreen.dylib ${DST_DIR}/SkeuseFullScreen.dylib.bak 2>/dev/null || true"
 cat "${DYLIB}" | rssh "cat > ${DST_DIR}/SkeuseFullScreen.dylib.new && chmod 755 ${DST_DIR}/SkeuseFullScreen.dylib.new && chown 0:0 ${DST_DIR}/SkeuseFullScreen.dylib.new && mv -f ${DST_DIR}/SkeuseFullScreen.dylib.new ${DST_DIR}/SkeuseFullScreen.dylib"
 cat "${PLIST}" | rssh "cat > ${DST_DIR}/SkeuseFullScreen.plist && chmod 644 ${DST_DIR}/SkeuseFullScreen.plist && chown 0:0 ${DST_DIR}/SkeuseFullScreen.plist"
@@ -146,10 +142,10 @@ fi
 echo "=== [3/4] Xoa cache ban phim & icon cu (IconsCache) & sync ==="
 rssh "rm -rf /var/mobile/Library/Caches/com.apple.keyboards/* /var/mobile/Library/Caches/com.apple.IconsCache/* /private/var/tmp/doublesix_appsize.log 2>/dev/null || true; sync"
 
-echo "=== [4/4] Respring SpringBoard de ap dung ngay giao dien 5.5\" v3 ==="
+echo "=== [4/4] Respring SpringBoard de ap dung ngay giao dien 5.5\" v3.7 ==="
 rssh "killall -9 SpringBoard Preferences 2>/dev/null || true"
 
 echo ""
 echo "=============================================================================="
-echo " [XONG] Da cap nhat SkeuseFullScreen.dylib v3 + Settings -> N56AP Display!"
+echo " [XONG] Da cap nhat SkeuseFullScreen.dylib v3.7 + Settings -> N56AP Display!"
 echo "=============================================================================="

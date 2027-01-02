@@ -65,7 +65,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "p1_c1_desc": "Live check of local build outputs, IPSWs, decryption keys, tools, and Linux USB services.",
         "row_boot": "Bootchain, Ramdisk & Kernels (out/boot/)",
         "row_rootfs": "Hybrid 3 GB HFSX RootFS (out/rootfs_n56.dmg)",
-        "row_bins": "10 N56AP Mach-O Binaries (UI v3.4, 4 KB tweaks, BearSSL)",
+        "row_bins": "10 N56AP Mach-O Binaries (UI v3.7, 4 KB tweaks, BearSSL)",
         "row_ipsw": "4 Official Apple IPSW Files (ipsw/)",
         "row_keys": "Decryption Keys (boot/keys.env) & Ticket (boot/IM4M.n56)",
         "row_tools": "Python .venv, 4 Pinned Repos & 10 Linux Tools",
@@ -220,10 +220,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "p6_target_desc": "Choose USB (localhost via iproxy) or Wi-Fi (using the IP set in Boot & SSH).",
         "rb_usb": "USB (localhost via iproxy)",
         "rb_wifi": "Wi-Fi (configured IP)",
-        "p6_c1_title": "1. 5.5\" UI v3.4, Native AppSync v2 & Camera Video",
-        "p6_c1_desc": "Retina @2x game scaler, Settings → N56AP Display, 60 FPS GL, 0 ms delete, H.264 video fix.",
-        "btn_ui_live": "Deploy UI v3.4 (Live)",
-        "btn_ui_rd": "Deploy UI v3.4 (Ramdisk)",
+        "p6_c1_title": "1. 5.5\" UI v3.7, Native AppSync v2 & Camera Video",
+        "p6_c1_desc": "Retina @2x/@3x game & DarkSix icon scaler, 16:9 Wallpaper preview, Settings → N56AP Display, 60 FPS GL, 0 ms delete, H.264 video fix.",
+        "btn_ui_live": "Deploy UI v3.7 (Live)",
+        "btn_ui_rd": "Deploy UI v3.7 (Ramdisk)",
         "btn_appsync": "Install Native AppSync v2 + Veteris Shim",
         "btn_fix_vid": "Fix Camera Video (fix-video)",
         "btn_chk_vid": "Inspect Video Logs (Ramdisk)",
@@ -298,8 +298,9 @@ STRINGS: dict[str, dict[str, str]] = {
             "auditor) & 07_verify_rootfs.py (8-point independent RootFS auditor).\n"
             "• Pure-Python 32-bit armv7s Mach-O linker (_macho32_ld.py: DYLIB/EXECUTE/BUNDLE) & fixed SHA1/SHA256 "
             "ad-hoc CodeDirectory signer (0 bad page hashes across all 10 N56AP binaries).\n"
-            "• SkeuseFullScreen.dylib v3.4 (caller-aware @2x Retina HD game scaler, 60 FPS CAEAGLLayer queue, 0 ms "
-            "SpringBoard app-delete fix) + Settings → N56AP Display (N56Display.bundle).\n"
+            "• SkeuseFullScreen.dylib v3.7 (caller-aware @2x Retina HD game scaler, universal @3x/@2x theme icon fix, "
+            "16:9 Wallpaper preview & DarkSix compatibility, 60 FPS CAEAGLLayer queue, 0 ms SpringBoard app-delete fix) "
+            "+ Settings → N56AP Display (N56Display.bundle).\n"
             "• TRUE 4 KB skeuse_tweaks.dylib (fixes 16 KB _poke self-unmap SIGBUS on WinterBoard/Activator/RocketBootstrap), "
             "native 32-bit BearSSL TLS 1.2 n56_apt_http + 90n56-apt, Native AppSync v2 + Veteris shim, H.264 Athena "
             "video recording fix, OpenSSH 6.7p1 live fix (UsePrivilegeSeparation no + Ed25519), non-destructive Ramdisk "
@@ -374,7 +375,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "p1_c1_desc": "Kiểm tra nhanh các file build, IPSW, khóa giải mã, công cụ Linux và dịch vụ USB.",
         "row_boot": "Bootchain, Ramdisk & Kernels (out/boot/)",
         "row_rootfs": "Ảnh hệ thống Hybrid RootFS 3 GB (out/rootfs_n56.dmg)",
-        "row_bins": "10 Binary N56AP (UI v3.4, tweaks 4 KB, BearSSL HTTPS)",
+        "row_bins": "10 Binary N56AP (UI v3.7, tweaks 4 KB, BearSSL HTTPS)",
         "row_ipsw": "4 file IPSW gốc Apple (ipsw/)",
         "row_keys": "Khóa giải mã (boot/keys.env) & Ticket (boot/IM4M.n56)",
         "row_tools": "Python .venv, 4 Repo tham chiếu & 10 công cụ Linux",
@@ -529,10 +530,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "p6_target_desc": "Chọn USB (localhost qua iproxy) hoặc Wi-Fi (dùng IP đã nhập ở trang Boot & SSH).",
         "rb_usb": "USB (localhost qua iproxy)",
         "rb_wifi": "Wi-Fi (IP đã cấu hình)",
-        "p6_c1_title": "1. Giao diện 5.5\" v3.4, Native AppSync v2 & Camera Video",
-        "p6_c1_desc": "Retina @2x cho game, Settings → N56AP Display, 60 FPS GL, xóa app 0 ms, vá quay video H.264.",
-        "btn_ui_live": "Cập nhật UI v3.4 (Live)",
-        "btn_ui_rd": "Cập nhật UI v3.4 (Ramdisk)",
+        "p6_c1_title": "1. Giao diện 5.5\" v3.7, Native AppSync v2 & Camera Video",
+        "p6_c1_desc": "Retina @2x/@3x cho game & icon DarkSix, preview Hình nền 16:9, Settings → N56AP Display, 60 FPS GL, xóa app 0 ms, vá video H.264.",
+        "btn_ui_live": "Cập nhật UI v3.7 (Live)",
+        "btn_ui_rd": "Cập nhật UI v3.7 (Ramdisk)",
         "btn_appsync": "Cài Native AppSync v2 + Shim Veteris",
         "btn_fix_vid": "Vá quay video Camera (fix-video)",
         "btn_chk_vid": "Kiểm tra log video (Ramdisk)",
@@ -607,8 +608,9 @@ STRINGS: dict[str, dict[str, str]] = {
             "(0 lỗi lệnh nhảy/ADRP/IMG4) & 07_verify_rootfs.py (kiểm toán độc lập 8 hạng mục RootFS).\n"
             "• Trình liên kết Mach-O 32-bit thuần Python (_macho32_ld.py: DYLIB/EXECUTE/BUNDLE) & bộ ký ad-hoc "
             "SHA1/SHA256 chuẩn hóa (0 lỗi hash trang trên toàn bộ 10 binary N56AP).\n"
-            "• SkeuseFullScreen.dylib v3.4 (tỷ lệ @2x Retina HD thông minh cho game, hàng đợi 60 FPS CAEAGLLayer, "
-            "xóa app 0 ms trên SpringBoard) + Cài đặt → N56AP Display (N56Display.bundle).\n"
+            "• SkeuseFullScreen.dylib v3.7 (tỷ lệ @2x Retina HD thông minh cho game, sửa nét icon @3x/@2x theme/DarkSix, "
+            "preview Hình nền 16:9 & tương thích DarkSix, hàng đợi 60 FPS CAEAGLLayer, xóa app 0 ms trên SpringBoard) "
+            "+ Cài đặt → N56AP Display (N56Display.bundle).\n"
             "• skeuse_tweaks.dylib chuẩn 4 KB thật (dứt điểm SIGBUS trên WinterBoard/Activator/RocketBootstrap), "
             "n56_apt_http BearSSL TLS 1.2 32-bit + 90n56-apt, Native AppSync v2 + shim Veteris, vá quay video H.264 "
             "Athena, sửa OpenSSH 6.7p1 (UsePrivilegeSeparation no + Ed25519), Cứu hộ Ramdisk không mất dữ liệu, "

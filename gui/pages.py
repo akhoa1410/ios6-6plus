@@ -635,7 +635,7 @@ class MaintenancePage(_PageBase):
         bt.pack_start(trow, False, False, 0)
         self.body.pack_start(ct, False, False, 0)
 
-        # Section 1: UI v3.4, Native AppSync v2 & Video
+        # Section 1: UI v3.7, Native AppSync v2 & Video
         c1, b1 = self._card("p6_c1_title", "p6_c1_desc")
         b1.pack_start(
             _flow_row([

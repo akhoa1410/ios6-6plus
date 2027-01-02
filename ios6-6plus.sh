@@ -17,7 +17,7 @@
 #   ./ios6-6plus.sh flash              # Flash out/rootfs_n56.dmg to NAND via SSH Ramdisk
 #   ./ios6-6plus.sh boot               # Tethered boot iOS 6.1.4 FULL profile (default)
 #   ./ios6-6plus.sh boot-minimal       # Tethered boot iOS 6.1.4 MINIMAL profile (rescue/bring-up)
-#   ./ios6-6plus.sh ui-fix             # Deploy 5.5" UI v3.4 + N56AP Display + OpenSSH PEM (--ramdisk/--host)
+#   ./ios6-6plus.sh ui-fix             # Deploy 5.5" UI v3.7 + N56AP Display + OpenSSH PEM (--ramdisk/--host)
 #   ./ios6-6plus.sh install-appsync    # Deploy Native AppSync v2 + Cydia shim for Veteris (Ramdisk/Live)
 #   ./ios6-6plus.sh fix-video          # Patch N56 AVCaptureSession.plist (disable H4ISP EIS/HDR) for video recording
 #   ./ios6-6plus.sh fix-cydia          # Deploy 4KB skeuse_tweaks + BearSSL TLS 1.2 HTTPS + APT tuning (--dfu/--inspect/--revert)
@@ -310,7 +310,7 @@ cmd_build_boot() {
         --img4 "$ROOT/out/boot/kernelcache.n56.full.img4" \
         --meta-json "$ROOT/work/kernel_n56/patch_log_full.json"
 
-    say "[5/5] Cross-compiling & verifying 10 N56AP Mach-O binaries (UI v3.4, N56Display, 4KB tweaks, BearSSL HTTPS)"
+    say "[5/5] Cross-compiling & verifying 10 N56AP Mach-O binaries (UI v3.7, N56Display, 4KB tweaks, BearSSL HTTPS)"
     "$PY" "$ROOT/scripts/_build_n56_bins.py"
 
     ok "Bootchain + SSH Ramdisk + minimal/full Kernels (0 errors) are ready!"
@@ -383,7 +383,7 @@ menu() {
   8) Flash iOS 6.1.4 to NAND via SSH Ramdisk (ERASES DEVICE!)
   9) Tethered Boot iOS 6.1.4 — FULL profile (default)
  10) Tethered Boot iOS 6.1.4 — MINIMAL profile (rescue / debug)
- 11) Deploy 5.5" UI v3.4 + N56AP Display + OpenSSH PEM (ui-fix)
+ 11) Deploy 5.5" UI v3.7 + N56AP Display + OpenSSH PEM (ui-fix)
  12) Install Native AppSync v2 + Veteris Cydia shim (install-appsync)
  13) Fix video recording (strip H4ISP EIS/HDR in AVCaptureSession.plist)
  14) Fix Cydia tweaks (4KB) + BearSSL HTTPS + APT timeouts (fix-cydia)

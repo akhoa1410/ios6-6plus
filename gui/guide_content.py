@@ -506,7 +506,7 @@ GUIDE_STEPS: dict[str, list[dict]] = {
             ),
             "actions": [
                 {
-                    "label": "Deploy UI v3.4 (Live)",
+                    "label": "Deploy UI v3.7 (Live)",
                     "kind": "cmd",
                     "value": "./ios6-6plus.sh ui-fix",
                     "style": "btn-primary",
@@ -556,7 +556,7 @@ GUIDE_STEPS: dict[str, list[dict]] = {
                 },
             ],
             "steps": [
-                "1. For Live USB updates ('Deploy UI v3.4', 'Install Native AppSync v2', 'Collect Debug Logs'): make sure iOS 6 is booted and Tab 2 (usbmuxd) + Tab 3 (iproxy) are running, then click the desired button above.",
+                "1. For Live USB updates ('Deploy UI v3.7', 'Install Native AppSync v2', 'Collect Debug Logs'): make sure iOS 6 is booted and Tab 2 (usbmuxd) + Tab 3 (iproxy) are running, then click the desired button above.",
                 "2. For one-click DFU repairs ('Fix Cydia (from DFU)' or 'Fix OpenSSH (from DFU)'): simply put the iPhone into DFU Mode (Stage 5) and click the button — the script handles Ramdisk boot, fsck, repair, and unmount automatically.",
                 "3. EMERGENCY BLACK SCREEN / BOOTLOOP RESCUE (Zero Data Loss):\n"
                 "   • Enter DFU → Boot SSH Ramdisk → start Tab 2 (usbmuxd) & Tab 3 (iproxy).\n"
@@ -1033,7 +1033,7 @@ GUIDE_STEPS: dict[str, list[dict]] = {
             ),
             "actions": [
                 {
-                    "label": "Cập nhật UI v3.4 (Live)",
+                    "label": "Cập nhật UI v3.7 (Live)",
                     "kind": "cmd",
                     "value": "./ios6-6plus.sh ui-fix",
                     "style": "btn-primary",
@@ -1083,7 +1083,7 @@ GUIDE_STEPS: dict[str, list[dict]] = {
                 },
             ],
             "steps": [
-                "1. Với các bản cập nhật Live USB ('Cập nhật UI v3.4', 'Cài Native AppSync v2', 'Thu thập Debug Logs'): đảm bảo iOS 6 đang mở và Tab 2 (usbmuxd) + Tab 3 (iproxy) đang chạy, rồi bấm nút tương ứng ở trên.",
+                "1. Với các bản cập nhật Live USB ('Cập nhật UI v3.7', 'Cài Native AppSync v2', 'Thu thập Debug Logs'): đảm bảo iOS 6 đang mở và Tab 2 (usbmuxd) + Tab 3 (iproxy) đang chạy, rồi bấm nút tương ứng ở trên.",
                 "2. Với bản sửa trọn gói từ DFU ('Fix Cydia (từ DFU)' hoặc 'Fix OpenSSH (từ DFU)'): chỉ cần đưa iPhone vào DFU (Giai đoạn 5) rồi bấm nút — script tự boot Ramdisk, fsck, vá file và tháo đĩa sạch sẽ.",
                 "3. CỨU HỘ KHẨN CẤP KHI MÀN HÌNH ĐEN / TREO TWEAK (Không mất dữ liệu):\n"
                 "   • Vào DFU → Boot SSH Ramdisk → bật Tab 2 (usbmuxd) & Tab 3 (iproxy).\n"

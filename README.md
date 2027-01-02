@@ -103,7 +103,7 @@ If you prefer a clean graphical app instead of typing commands in 3 separate ter
 
 Features of the bundled **minimalist Light-only, Bilingual (`EN` default / live `VI` toggle)** GTK3 + VTE Desktop App:
 - **Interactive 9-Stage Beginner Guide (`Beginner Guide` button):** Complete zero-to-SpringBoard walkthrough with expected outputs, common pitfalls, and **32 verified one-click "Run For Me" step buttons** (keeping full `sudo` and `FLASH-N56AP` safety prompts).
-- **7 ultra-compact sidebar tabs:** *Overview*, *Boot & SSH* (with interactive `10s + 10s` DFU countdown timer), *Setup*, *Build* (full pipelines + granular `01..07` phases), *Flash* (4-step guided NAND flash), *Repair* (UI v3.4, AppSync v2, Video, Cydia 4 KB, OpenSSH 6.7p1, Ramdisk Rescue & Logs), and *Credits*.
+- **7 ultra-compact sidebar tabs:** *Overview*, *Boot & SSH* (with interactive `10s + 10s` DFU countdown timer), *Setup*, *Build* (full pipelines + granular `01..07` phases), *Flash* (4-step guided NAND flash), *Repair* (UI v3.7, AppSync v2, Video, Cydia 4 KB, OpenSSH 6.7p1, Ramdisk Rescue & Logs), and *Credits*.
 - **3-tab embedded light interactive terminal dock** (*Console*, *usbmuxd*, *iproxy*) and 1-click **Desktop & Applications Menu Shortcut** installer.
 
 ---
@@ -277,7 +277,7 @@ This runs:
 2. `scripts/02_build_bootchain_n56.py` — Decrypts, patches, and packs `iBSS.n56.img4`, `iBEC.n56.ramdisk.img4`, `iBEC.n56.ios6.img4` (LwVM), `iBEC.n56.ios6_gpt.img4` (Clean GPT), and `DeviceTree.n56ap.img4` (`camera-panorama=1`).
 3. `scripts/03_build_ramdisk_n56.sh` — Builds the Apple A8 `N56AP` SSH Ramdisk (`out/boot/ramdisk.n56.img4`).
 4. `scripts/04a_diff_a8_kernels.py`, `04_patch_kernel_n56.py`, and `05_audit_kernel_n56.py` — Patches both `minimal` (38 patches) and `full` (46 patches) XNU 10.2.1 kernels and enforces **0 errors** across every branch, `ADRP+ADD/LDR` pair, and IMG4 round-trip.
-5. `scripts/_build_n56_bins.py` — Cross-compiles & signs (verified `0` bad CodeDirectory hashes) all 10 `N56AP`-specific Mach-O binaries (`SkeuseFullScreen.dylib` v3.4, `N56Display.bundle`, `SkeuseN56Enhancements.dylib`, `SkeuseTorchFix.dylib`, `libA5sLockbot.dylib`, `libA5sInstall.dylib`, `a5s_wifi_link`, `skeuse_tlsd`, native 32-bit BearSSL `n56_apt_http`, and TRUE 4 KB `skeuse_tweaks.dylib`).
+5. `scripts/_build_n56_bins.py` — Cross-compiles & signs (verified `0` bad CodeDirectory hashes) all 10 `N56AP`-specific Mach-O binaries (`SkeuseFullScreen.dylib` v3.7, `N56Display.bundle`, `SkeuseN56Enhancements.dylib`, `SkeuseTorchFix.dylib`, `libA5sLockbot.dylib`, `libA5sInstall.dylib`, `a5s_wifi_link`, `skeuse_tlsd`, native 32-bit BearSSL `n56_apt_http`, and TRUE 4 KB `skeuse_tweaks.dylib`).
 
 #### 5B. Build the Hybrid 3 GB HFSX RootFS (`out/rootfs_n56.dmg`, ~5–8 min, requires `sudo`)
 
@@ -391,7 +391,7 @@ Default root password is **`alpine`** (change it with `passwd` after first login
 ./ios6-6plus.sh fix-ssh --dfu          # Full DFU flow (boots Ramdisk -> repairs NAND -> unmounts)
 ./ios6-6plus.sh fix-ssh --inspect      # Read-only diagnosis (sshd.log, sshd_config, keys, plists)
 
-# Hot-deploy updated 5.5" SkeuseFullScreen.dylib v3.4 + N56Display.bundle over live USB SSH + Respring (~3 s)
+# Hot-deploy updated 5.5" SkeuseFullScreen.dylib v3.7 + N56Display.bundle over live USB SSH + Respring (~3 s)
 ./ios6-6plus.sh ui-fix
 
 # Hot-deploy over Wi-Fi instead of USB
@@ -520,7 +520,7 @@ ios6-6plus/
     ├── 08_flash_n56.sh               # Safe NAND flasher (auto LwVM / Clean GPT + native HFSX)
     ├── 09_boot_ios6_n56.sh           # Tethered booter (minimal / full, auto LwVM / GPT)
     ├── 10_collect_debug_logs.sh      # One-command SSH debug & crash log collector
-    ├── 11_deploy_ui_fix_n56.sh       # Live / Ramdisk deployer for 5.5" UI v3.4, N56Display & SSH PEM keys
+    ├── 11_deploy_ui_fix_n56.sh       # Live / Ramdisk deployer for 5.5" UI v3.7, N56Display & SSH PEM keys
     ├── 12_rescue_cydia_n56.sh        # Non-destructive Cydia tweak / AppSync rescuer & video/appsync fixer
     ├── 13_fix_cydia_n56.sh           # Live / Ramdisk / --dfu deployer for 4 KB skeuse_tweaks + BearSSL HTTPS + APT tuning
     ├── 14_fix_ssh_n56.sh             # Live / Ramdisk / --dfu OpenSSH 6.7p1 repair (UsePrivilegeSeparation no + Ed25519/PEM keys)

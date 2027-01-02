@@ -935,7 +935,7 @@ def layer4_55inch_ui_and_n56_identity(ios6: Path, dst: Path, owners: dict) -> No
         print("  [OK] Camera iris artwork resampled -> 720x1280")
     print(f"  [OK] SpringBoard 5.5\" symlinks created: {links} (-640h-360w@2x)")
 
-    # 4.3 Cai dat SkeuseFullScreen.dylib v3 (N56 360x640pt @3x) + SkeuseN56Enhancements + SkeuseTorchFix + N56Display.bundle
+    # 4.3 Cai dat SkeuseFullScreen.dylib v3.7 (N56 360x640pt @3x) + SkeuseN56Enhancements + SkeuseTorchFix + N56Display.bundle
     dl_rel = "Library/MobileSubstrate/DynamicLibraries"
     for nm in (
         "SkeuseFullScreen.dylib",

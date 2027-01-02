@@ -511,7 +511,7 @@ def ensure_extra_headers(sdk_dir: Path) -> None:
 
 
 def build_skeuse_fullscreen(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
-    """Bien dich SkeuseFullScreen.dylib v3 cho N56AP (5.5" 360x640pt @3x):
+    """Bien dich SkeuseFullScreen.dylib v3.7 cho N56AP (5.5" 360x640pt @3x):
     Toi uu toan dien giao dien 5.5" + Game/App ben thu 3:
       - Per-app display sizing (sizes.m + N56Display Settings bundle): chon Enlarged / Full 5.5" / iPhone 5.
       - Retina @2x scale lock (2.0f) cho che do Enlarged & iPhone 5 -> game khong bi roi ve 1x mo/vo hat hay lech goc!
@@ -519,7 +519,7 @@ def build_skeuse_fullscreen(tmp: Path, sdk_dir: Path, compat_h: Path) -> Path:
       - Mo rong @2x pathForResource + initWithContentsOfFile scale fix cho TOAN BO UIKit apps tren man 3x.
       - Tich hop skeuse_eagl_queue (60 FPS OpenGL ES), panorama, googlemaps, savefield, va xoa app tuc thi (0 ms).
     """
-    print("[1/8] Building SkeuseFullScreen.dylib v3 (5.5\" @3x + per-app sizing + @2x Retina game fix + 60fps GL)...")
+    print("[1/8] Building SkeuseFullScreen.dylib v3.7 (5.5\" @3x + per-app sizing + @2x Retina + 16:9 Wallpaper & DarkSix fixes + 60fps GL)...")
     src_dir = tmp / "fs_src"
     src_dir.mkdir(parents=True, exist_ok=True)
 
