@@ -1,4 +1,4 @@
-"""gui/guide_dialog.py — Interactive 9-stage light-themed Beginner Guide window (EN/VI)."""
+"""gui/guide_dialog.py — Interactive 9-stage light-themed Beginner Guide with Run-For-Me actions."""
 from __future__ import annotations
 
 import gi
@@ -12,7 +12,7 @@ from gui.i18n import tr  # noqa: E402
 
 
 class BeginnerGuideWindow(Gtk.Window):
-    """Resizable, non-blocking, minimalist light step-by-step guide for beginners."""
+    """Resizable, independent light step-by-step guide with verified one-click actions."""
 
     def __init__(self, app_ctx) -> None:
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
@@ -22,13 +22,10 @@ class BeginnerGuideWindow(Gtk.Window):
         self._nav_labels: list[Gtk.Label] = []
         self._selecting = False
 
-        self.set_default_size(900, 650)
+        self.set_default_size(900, 660)
         self.set_size_request(760, 520)
-        self.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+        self.set_position(Gtk.WindowPosition.CENTER)
         self.set_icon_name("help-contents")
-        if app_ctx.window is not None:
-            self.set_transient_for(app_ctx.window)
-
         self.connect("key-press-event", self._on_key_press)
 
         # Clean HeaderBar
@@ -46,10 +43,10 @@ class BeginnerGuideWindow(Gtk.Window):
         mid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         root.pack_start(mid, True, True, 0)
 
-        # Left compact stage list
+        # Left compact stage stepper
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         side.get_style_context().add_class("guide-sidebar")
-        side.set_size_request(185, -1)
+        side.set_size_request(180, -1)
 
         self.stage_list = Gtk.ListBox()
         self.stage_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
@@ -73,36 +70,36 @@ class BeginnerGuideWindow(Gtk.Window):
         self.scroll.add(self.content_box)
         mid.pack_start(self.scroll, True, True, 0)
 
-        # Footer action bar
+        # Compact Footer Bar:
+        #   Left: [Open '<Tab>' Tab] + live status label
+        #   Right: [Previous] [Next Stage] placed right next to each other
+        #          (Next Stage is completely hidden on the final stage)
         footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         footer.get_style_context().add_class("guide-footer")
-
-        self.btn_prev = Gtk.Button(label="")
-        self.btn_prev.get_style_context().add_class("action-btn")
-        self.btn_prev.connect("clicked", lambda *_: self.select_stage(self._cur_idx - 1))
-        footer.pack_start(self.btn_prev, False, False, 0)
 
         self.btn_goto = Gtk.Button(label="")
         self.btn_goto.get_style_context().add_class("btn-guide")
         self.btn_goto.connect("clicked", self._on_goto_tab)
         footer.pack_start(self.btn_goto, False, False, 0)
 
-        self.btn_safe = Gtk.Button(label="")
-        self.btn_safe.get_style_context().add_class("btn-success")
-        self.btn_safe.connect("clicked", self._on_run_safe)
-        self.btn_safe.set_no_show_all(True)
-        footer.pack_start(self.btn_safe, False, False, 0)
+        self.status_lbl = Gtk.Label(label="")
+        self.status_lbl.set_xalign(0.0)
+        self.status_lbl.get_style_context().add_class("card-desc")
+        footer.pack_start(self.status_lbl, True, True, 4)
 
-        self.btn_close = Gtk.Button(label="")
-        self.btn_close.get_style_context().add_class("action-btn")
-        self.btn_close.connect("clicked", lambda *_: self.hide())
-        footer.pack_end(self.btn_close, False, False, 0)
+        nav_pair = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.btn_prev = Gtk.Button(label="")
+        self.btn_prev.get_style_context().add_class("action-btn")
+        self.btn_prev.connect("clicked", lambda *_: self.select_stage(self._cur_idx - 1))
+        nav_pair.pack_start(self.btn_prev, False, False, 0)
 
         self.btn_next = Gtk.Button(label="")
         self.btn_next.get_style_context().add_class("btn-primary")
+        self.btn_next.set_no_show_all(True)
         self.btn_next.connect("clicked", lambda *_: self.select_stage(self._cur_idx + 1))
-        footer.pack_end(self.btn_next, False, False, 0)
+        nav_pair.pack_start(self.btn_next, False, False, 0)
 
+        footer.pack_end(nav_pair, False, False, 0)
         root.pack_start(footer, False, False, 0)
 
         self.set_language(self._lang)
@@ -146,7 +143,6 @@ class BeginnerGuideWindow(Gtk.Window):
         self.hb.set_subtitle(self._ui("win_subtitle"))
         self.btn_prev.set_label(self._ui("btn_prev"))
         self.btn_next.set_label(self._ui("btn_next"))
-        self.btn_close.set_label(self._ui("btn_close"))
         for lbl, stage in zip(self._nav_labels, self._stages()):
             lbl.set_text(stage["nav"])
         self._render_stage()
@@ -161,10 +157,12 @@ class BeginnerGuideWindow(Gtk.Window):
                 lbl.get_style_context().add_class(c)
         return lbl
 
-    def _make_card(self, title: str, variant: str = "card") -> tuple[Gtk.Box, Gtk.Box]:
+    def _make_card(self, title: str, variant: str = "card", desc: str = "") -> tuple[Gtk.Box, Gtk.Box]:
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         outer.get_style_context().add_class(variant)
         outer.pack_start(self._make_lbl(title, "card-title"), False, False, 0)
+        if desc:
+            outer.pack_start(self._make_lbl(desc, "card-desc"), False, False, 0)
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         outer.pack_start(body, False, False, 0)
         return outer, body
@@ -172,19 +170,18 @@ class BeginnerGuideWindow(Gtk.Window):
     def _render_stage(self) -> None:
         stages = self._stages()
         stage = stages[self._cur_idx]
+        is_last = self._cur_idx >= len(stages) - 1
 
         self.step_pill.set_text(self._ui("step_counter", cur=self._cur_idx + 1, total=len(stages)))
         self.btn_prev.set_sensitive(self._cur_idx > 0)
-        self.btn_next.set_sensitive(self._cur_idx < len(stages) - 1)
+        if is_last:
+            self.btn_next.hide()
+        else:
+            self.btn_next.show()
 
         tab_name = tr(self._lang, stage["target_tab_key"])
         self.btn_goto.set_label(self._ui("btn_goto_tab", tab=tab_name))
-
-        if stage.get("safe_cmd"):
-            self.btn_safe.set_label(stage.get("safe_btn") or self._ui("btn_run_safe"))
-            self.btn_safe.show()
-        else:
-            self.btn_safe.hide()
+        self.status_lbl.set_text("")
 
         for ch in self.content_box.get_children():
             self.content_box.remove(ch)
@@ -200,46 +197,107 @@ class BeginnerGuideWindow(Gtk.Window):
         self.content_box.pack_start(top_row, False, False, 0)
 
         # Card 1: Summary / Goal
-        c_sum, b_sum = self._make_card(self._ui("sec_summary"), "card-info")
+        c_sum, b_sum = self._make_card(self._ui("sec_summary"), "card")
         b_sum.pack_start(self._make_lbl(stage["summary"], "guide-body"), False, False, 0)
         self.content_box.pack_start(c_sum, False, False, 0)
 
-        # Card 2: Exact Steps
+        # Card 2: One-Click Run-For-Me Actions
+        actions = stage.get("actions") or []
+        if actions:
+            c_act, b_act = self._make_card(
+                self._ui("sec_actions"),
+                "card-info",
+                desc=self._ui("sec_actions_desc"),
+            )
+            fb = Gtk.FlowBox()
+            fb.set_selection_mode(Gtk.SelectionMode.NONE)
+            fb.set_row_spacing(6)
+            fb.set_column_spacing(8)
+            fb.set_homogeneous(False)
+            fb.set_max_children_per_line(4)
+            for act in actions:
+                btn = Gtk.Button(label=act["label"])
+                btn.get_style_context().add_class(act.get("style", "action-btn"))
+                if act.get("note"):
+                    btn.set_tooltip_text(act["note"])
+                btn.connect("clicked", self._on_action_clicked, act, stage["target_tab"])
+                fb.add(btn)
+            b_act.pack_start(fb, False, False, 0)
+            self.content_box.pack_start(c_act, False, False, 0)
+
+        # Card 3: Exact Steps
         c_steps, b_steps = self._make_card(self._ui("sec_steps"), "card")
         for step_txt in stage["steps"]:
             b_steps.pack_start(self._make_lbl(step_txt, "guide-body"), False, False, 0)
         self.content_box.pack_start(c_steps, False, False, 0)
 
-        # Card 3: Expected Console Output
+        # Card 4: Expected Console Output
         c_exp, b_exp = self._make_card(self._ui("sec_expected"), "card")
         b_exp.pack_start(self._make_lbl(stage["expected"], "guide-code", selectable=True), False, False, 0)
         self.content_box.pack_start(c_exp, False, False, 0)
 
-        # Card 4: Common Pitfalls & Tips
+        # Card 5: Common Pitfalls & Tips
         c_tips, b_tips = self._make_card(self._ui("sec_tips"), "card-warn")
         for tip_txt in stage["tips"]:
             b_tips.pack_start(self._make_lbl(f"• {tip_txt}", "guide-body"), False, False, 0)
         self.content_box.pack_start(c_tips, False, False, 0)
 
         self.content_box.show_all()
-        if not stage.get("safe_cmd"):
-            self.btn_safe.hide()
 
         vadj = self.scroll.get_vadjustment()
         if vadj is not None:
             vadj.set_value(0.0)
 
-    def _on_goto_tab(self, *_args) -> None:
-        stage = self._stages()[self._cur_idx]
-        self.app_ctx.select_page(stage["target_tab"])
+    def _present_main(self) -> None:
         if self.app_ctx.window is not None:
             self.app_ctx.window.present()
 
-    def _on_run_safe(self, *_args) -> None:
+    def _on_goto_tab(self, *_args) -> None:
         stage = self._stages()[self._cur_idx]
-        cmd = stage.get("safe_cmd")
-        if cmd:
-            self.app_ctx.select_page(stage["target_tab"])
-            self.app_ctx.dock.run_main(cmd)
-            if self.app_ctx.window is not None:
-                self.app_ctx.window.present()
+        self.app_ctx.select_page(stage["target_tab"])
+        self._present_main()
+
+    def _on_action_clicked(self, _btn: Gtk.Button, act: dict, target_tab: str) -> None:
+        kind = act["kind"]
+        val = act.get("value", "")
+        label = act["label"]
+
+        if kind == "cmd":
+            self.app_ctx.select_page(target_tab)
+            self.app_ctx.dock.run_main(val)
+            self.status_lbl.set_text(self._ui("status_sent", label=label))
+            self._present_main()
+        elif kind == "usbmuxd":
+            self.app_ctx.select_page(target_tab)
+            self.app_ctx.dock.start_usbmuxd_no_preflight()
+            self.status_lbl.set_text(self._ui("status_sent", label=label))
+            self._present_main()
+        elif kind == "iproxy":
+            self.app_ctx.select_page(target_tab)
+            self.app_ctx.dock.start_iproxy(self.app_ctx.usb_port())
+            self.status_lbl.set_text(self._ui("status_sent", label=label))
+            self._present_main()
+        elif kind == "restore_usbmuxd":
+            self.app_ctx.select_page(target_tab)
+            self.app_ctx.dock.restore_system_usbmuxd()
+            self.status_lbl.set_text(self._ui("status_sent", label=label))
+            self._present_main()
+        elif kind == "ssh_usb":
+            self.app_ctx.select_page(target_tab)
+            self.app_ctx.open_ssh_default()
+            self.status_lbl.set_text(self._ui("status_sent", label=label))
+            self._present_main()
+        elif kind == "dfu_timer":
+            self.app_ctx.start_dfu_timer_from_guide()
+            self.status_lbl.set_text(self._ui("status_dfu"))
+        elif kind == "create_keys":
+            self.app_ctx.create_keys_env()
+            self.status_lbl.set_text(self._ui("status_sent", label=label))
+        elif kind == "open_path":
+            self.app_ctx.open_project_path(val)
+            self.status_lbl.set_text(self._ui("status_opened", path=val))
+        elif kind == "flash_confirm":
+            self.app_ctx.select_page("flash")
+            if self.app_ctx.confirm_and_flash(parent=self):
+                self.status_lbl.set_text(self._ui("status_sent", label=label))
+                self._present_main()

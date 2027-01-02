@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import os
 import shlex
+import shutil
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -94,6 +96,7 @@ class Ios6ToolkitApp(Gtk.Application):
         win.set_size_request(940, 620)
         win.set_position(Gtk.WindowPosition.CENTER)
         win.set_icon_name("phone")
+        win.connect("destroy", self._on_main_destroy)
         self.window = win
 
         # Clean Light HeaderBar
@@ -287,6 +290,11 @@ class Ios6ToolkitApp(Gtk.Application):
         if page_key in self._pages:
             self.stack.set_visible_child_name(page_key)
 
+    def _on_main_destroy(self, *_args) -> None:
+        if self._guide_win is not None:
+            self._guide_win.destroy()
+            self._guide_win = None
+
     def open_guide(self, stage_idx: int | None = None) -> None:
         if self._guide_win is None:
             self._guide_win = BeginnerGuideWindow(self)
@@ -296,6 +304,51 @@ class Ios6ToolkitApp(Gtk.Application):
             self._guide_win.select_stage(stage_idx)
         self._guide_win.show_all()
         self._guide_win.present()
+
+    def start_dfu_timer_from_guide(self) -> None:
+        self.select_page("boot")
+        boot_page = self._pages.get("boot")
+        if boot_page is not None and hasattr(boot_page, "start_dfu_timer"):
+            boot_page.start_dfu_timer()
+        if self.window is not None:
+            self.window.present()
+
+    def create_keys_env(self) -> None:
+        dst = ROOT / "boot/keys.env"
+        src = ROOT / "boot/keys.env.example"
+        if dst.exists():
+            self.show_toast(tr(self.lang, "toast_keys_exists"))
+        elif src.exists():
+            shutil.copy2(src, dst)
+            self.show_toast(tr(self.lang, "toast_keys_created"))
+            self.trigger_refresh()
+        else:
+            self.show_toast(tr(self.lang, "toast_keys_no_example"))
+
+    def open_project_path(self, rel_path: str) -> None:
+        path = ROOT / rel_path
+        if not path.exists():
+            self.show_toast(tr(self.lang, "toast_path_missing", path=str(path)))
+            return
+        opener = shutil.which("xdg-open")
+        if opener:
+            subprocess.Popen([opener, str(path)])
+
+    def confirm_and_flash(self, parent: Gtk.Window | None = None) -> bool:
+        dlg = Gtk.MessageDialog(
+            transient_for=parent or self.window,
+            flags=Gtk.DialogFlags.MODAL,
+            message_type=Gtk.MessageType.WARNING,
+            buttons=Gtk.ButtonsType.YES_NO,
+            text=tr(self.lang, "dlg_flash_title"),
+        )
+        dlg.format_secondary_text(tr(self.lang, "dlg_flash_body"))
+        resp = dlg.run()
+        dlg.destroy()
+        if resp == Gtk.ResponseType.YES:
+            self.dock.run_main("./ios6-6plus.sh flash")
+            return True
+        return False
 
     def _on_nav_selected(self, _listbox: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         if row is not None and hasattr(row, "_page_key"):

@@ -400,12 +400,15 @@ class BootSshPage(_PageBase):
             return
         self.dock.run_main(f"./ios6-6plus.sh ssh {shlex.quote(host)} {shlex.quote(port)}")
 
-    def _start_dfu_timer(self, *_args) -> None:
+    def start_dfu_timer(self, *_args) -> None:
         self._stop_dfu_timer()
         self._dfu_sec = 0
         self._dfu_state = "running"
         self._tick_dfu()
         self._dfu_timer_id = GLib.timeout_add_seconds(1, self._tick_dfu)
+
+    def _start_dfu_timer(self, *_args) -> None:
+        self.start_dfu_timer()
 
     def _stop_dfu_timer(self, *_args) -> None:
         if self._dfu_timer_id is not None:
@@ -492,16 +495,7 @@ class SetupPage(_PageBase):
         self.body.pack_start(c3, False, False, 0)
 
     def _create_keys_env(self, *_args) -> None:
-        dst = ROOT / "boot/keys.env"
-        src = ROOT / "boot/keys.env.example"
-        if dst.exists():
-            self.app_ctx.show_toast(tr(self._lang, "toast_keys_exists"))
-        elif src.exists():
-            shutil.copy2(src, dst)
-            self.app_ctx.show_toast(tr(self._lang, "toast_keys_created"))
-            self.app_ctx.trigger_refresh()
-        else:
-            self.app_ctx.show_toast(tr(self._lang, "toast_keys_no_example"))
+        self.app_ctx.create_keys_env()
 
     def _run_fetch_im4m(self, *_args) -> None:
         f = self.shsh_chooser.get_filename()
@@ -611,18 +605,7 @@ class FlashPage(_PageBase):
         self.body.pack_start(c1, False, False, 0)
 
     def _confirm_and_flash(self, *_args) -> None:
-        dlg = Gtk.MessageDialog(
-            transient_for=self.app_ctx.window,
-            flags=Gtk.DialogFlags.MODAL,
-            message_type=Gtk.MessageType.WARNING,
-            buttons=Gtk.ButtonsType.YES_NO,
-            text=tr(self._lang, "dlg_flash_title"),
-        )
-        dlg.format_secondary_text(tr(self._lang, "dlg_flash_body"))
-        resp = dlg.run()
-        dlg.destroy()
-        if resp == Gtk.ResponseType.YES:
-            self.dock.run_main("./ios6-6plus.sh flash")
+        self.app_ctx.confirm_and_flash(parent=self.app_ctx.window)
 
     def refresh(self, st: WorkspaceStatus) -> None:
         super().refresh(st)
