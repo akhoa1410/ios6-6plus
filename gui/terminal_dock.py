@@ -1,4 +1,4 @@
-"""gui/terminal_dock.py — 3-tab embedded interactive VTE terminal dock (Main, usbmuxd, iproxy)."""
+"""gui/terminal_dock.py — Clean light-themed 3-tab embedded interactive VTE terminal dock."""
 from __future__ import annotations
 
 import datetime
@@ -14,6 +14,7 @@ gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango, Vte  # noqa: E402
 
 from gui.backend import ROOT  # noqa: E402
+from gui.i18n import tr  # noqa: E402
 
 
 def _rgba(hex_str: str) -> Gdk.RGBA:
@@ -22,11 +23,12 @@ def _rgba(hex_str: str) -> Gdk.RGBA:
     return c
 
 
-ANSI_PALETTE = [
-    "#161b22", "#ff7b72", "#3fb950", "#d29922",
-    "#58a6ff", "#bc8cff", "#39c5cf", "#b1bac4",
-    "#6e7681", "#ffa198", "#56d364", "#e3b341",
-    "#79c0ff", "#d2a8ff", "#56d4dd", "#f0f6fc",
+# High-contrast light-mode ANSI palette (GitHub Light inspired)
+LIGHT_ANSI_PALETTE = [
+    "#24292f", "#cf222e", "#116329", "#7d4e00",
+    "#0969da", "#8250df", "#1b7c83", "#57606a",
+    "#6e7781", "#a40e26", "#1a7f37", "#9a6700",
+    "#218bff", "#a475f9", "#3192aa", "#24292f",
 ]
 
 
@@ -72,9 +74,9 @@ def _make_vte() -> Vte.Terminal:
     term.set_scroll_on_keystroke(True)
     term.set_font(Pango.FontDescription("Monospace 10"))
     term.set_colors(
-        _rgba("#e6edf3"),
-        _rgba("#0d1016"),
-        [_rgba(h) for h in ANSI_PALETTE],
+        _rgba("#1f2328"),
+        _rgba("#ffffff"),
+        [_rgba(h) for h in LIGHT_ANSI_PALETTE],
     )
     term.set_cursor_blink_mode(Vte.CursorBlinkMode.ON)
     term.set_audible_bell(False)
@@ -82,40 +84,43 @@ def _make_vte() -> Vte.Terminal:
 
 
 class TerminalDock(Gtk.Box):
-    """Bottom resizable dock containing 3 independent interactive VTE terminals."""
+    """Bottom resizable light dock with 3 independent interactive VTE terminals."""
 
     TAB_MAIN = 0
     TAB_USBMUXD = 1
     TAB_IPROXY = 2
 
-    def __init__(self, on_toast=None) -> None:
+    def __init__(self, lang: str = "en", on_toast=None) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.get_style_context().add_class("terminal-dock")
+        self._lang = lang
         self._on_toast = on_toast
 
-        # Toolbar
+        # Minimalist toolbar
         tb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         tb.get_style_context().add_class("terminal-toolbar")
 
-        title = Gtk.Label(label="Terminal Tích Hợp (Hỗ trợ đầy đủ sudo, SSH, FLASH-N56AP, màu ANSI)")
-        title.set_xalign(0.0)
-        title.get_style_context().add_class("card-desc")
-        tb.pack_start(title, True, True, 4)
+        self._title_lbl = Gtk.Label(label=tr(lang, "term_title"))
+        self._title_lbl.set_xalign(0.0)
+        self._title_lbl.get_style_context().add_class("card-desc")
+        tb.pack_start(self._title_lbl, True, True, 4)
 
-        for label, cb, tooltip in (
-            ("⏹ Dừng (Ctrl+C)", self.send_ctrl_c, "Gửi Ctrl+C vào tab đang chọn"),
-            ("🧹 Xóa", self.clear_active, "Xóa nội dung hiển thị tab hiện tại"),
-            ("📋 Copy", self.copy_active, "Copy vùng đang bôi đen"),
-            ("📥 Paste", self.paste_active, "Dán từ clipboard vào terminal"),
-            ("💾 Lưu log", self.save_active_log, "Lưu toàn bộ output của tab vào logs/"),
-            ("↻ Reset Shell", self.respawn_active, "Khởi động lại bash ở tab hiện tại"),
-            ("🗔 Terminal ngoài", self.open_external_terminal, "Mở cửa sổ xfce4-terminal ngoài"),
+        self._tb_buttons: list[tuple[Gtk.Button, str, str]] = []
+        for lkey, tkey, cb in (
+            ("term_stop", "term_stop_tip", self.send_ctrl_c),
+            ("term_clear", "term_clear_tip", self.clear_active),
+            ("term_copy", "term_copy_tip", self.copy_active),
+            ("term_paste", "term_paste_tip", self.paste_active),
+            ("term_save", "term_save_tip", self.save_active_log),
+            ("term_reset", "term_reset_tip", self.respawn_active),
+            ("term_ext", "term_ext_tip", self.open_external_terminal),
         ):
-            btn = Gtk.Button(label=label)
-            btn.set_tooltip_text(tooltip)
+            btn = Gtk.Button(label=tr(lang, lkey))
+            btn.set_tooltip_text(tr(lang, tkey))
             btn.get_style_context().add_class("btn-subtle")
             btn.connect("clicked", cb)
             tb.pack_end(btn, False, False, 0)
+            self._tb_buttons.append((btn, lkey, tkey))
 
         self.pack_start(tb, False, False, 0)
 
@@ -123,21 +128,22 @@ class TerminalDock(Gtk.Box):
         self.notebook = Gtk.Notebook()
         self.notebook.set_scrollable(True)
         self.terms: list[Vte.Terminal] = []
+        self._tab_labels: list[tuple[Gtk.Label, str]] = []
 
-        tab_specs = [
-            ("Tab 1: Console Chính", True),
-            ("Tab 2: USB Mux (usbmuxd)", False),
-            ("Tab 3: USB Tunnel (iproxy)", False),
-        ]
-        for tab_title, is_main in tab_specs:
+        for key, is_main in (
+            ("term_tab_main", True),
+            ("term_tab_mux", False),
+            ("term_tab_iproxy", False),
+        ):
             term = _make_vte()
             term.connect("child-exited", self._on_child_exited)
             sw = Gtk.ScrolledWindow()
             sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
             sw.add(term)
-            lbl = Gtk.Label(label=tab_title)
+            lbl = Gtk.Label(label=tr(lang, key))
             self.notebook.append_page(sw, lbl)
             self.terms.append(term)
+            self._tab_labels.append((lbl, key))
             _spawn_bash(term, ROOT)
             if is_main:
                 GLib.timeout_add(
@@ -145,8 +151,7 @@ class TerminalDock(Gtk.Box):
                     lambda t=term: (
                         _feed(
                             t,
-                            f"cd '{ROOT}' && clear && printf '\\033[1;36m=== ios6-6plus GUI Console (iPhone 6 Plus / N56AP) ===\\033[0m\\n"
-                            "San sang chay lenh bang nut bam phia tren, hoac go lenh truc tiep tai day.\\n\\n'\n",
+                            f"cd '{ROOT}' && clear && printf '=== ios6-6plus Toolkit Console (iPhone 6 Plus / N56AP) ===\\n\\n'\n",
                         ),
                         False,
                     )[1],
@@ -154,7 +159,16 @@ class TerminalDock(Gtk.Box):
 
         self.pack_start(self.notebook, True, True, 0)
 
-    def _on_child_exited(self, term: Vte.Terminal, status: int) -> None:
+    def set_language(self, lang: str) -> None:
+        self._lang = lang
+        self._title_lbl.set_text(tr(lang, "term_title"))
+        for btn, lkey, tkey in self._tb_buttons:
+            btn.set_label(tr(lang, lkey))
+            btn.set_tooltip_text(tr(lang, tkey))
+        for lbl, key in self._tab_labels:
+            lbl.set_text(tr(lang, key))
+
+    def _on_child_exited(self, term: Vte.Terminal, _status: int) -> None:
         _spawn_bash(term, ROOT)
 
     def _active_term(self) -> Vte.Terminal:
@@ -187,7 +201,7 @@ class TerminalDock(Gtk.Box):
         cmd = (
             "sudo pkill -9 -x usbmuxd 2>/dev/null || true; "
             "sudo rm -f /var/run/usbmuxd /var/run/usbmuxd.pid; "
-            "sudo systemctl start usbmuxd && echo '[OK] Da khoi phuc usbmuxd mac dinh!'"
+            "sudo systemctl start usbmuxd && echo '[OK] System usbmuxd restored.'"
         )
         self.run_in_tab(self.TAB_USBMUXD, cmd, interrupt_first=True)
 
@@ -236,10 +250,10 @@ class TerminalDock(Gtk.Box):
             t.write_contents_sync(stream, Vte.WriteFlags.DEFAULT, None)
             stream.close(None)
             if self._on_toast:
-                self._on_toast(f"Đã lưu log tại: {out_file}")
+                self._on_toast(tr(self._lang, "toast_log_saved", path=out_file))
         except Exception as exc:
             if self._on_toast:
-                self._on_toast(f"Lỗi lưu log: {exc}")
+                self._on_toast(tr(self._lang, "toast_log_err", err=exc))
 
     def open_external_terminal(self, *_args) -> None:
         for term_cmd in (

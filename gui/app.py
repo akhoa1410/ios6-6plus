@@ -1,4 +1,4 @@
-"""gui/app.py — Main native GTK3 + VTE desktop application for ios6-6plus (N56AP)."""
+"""gui/app.py — Minimalist Light-only, Bilingual (EN default / VI) GTK3 + VTE toolkit."""
 from __future__ import annotations
 
 import os
@@ -15,6 +15,7 @@ gi.require_version("Vte", "2.91")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from gui.backend import ROOT, WorkspaceStatus, load_gui_prefs, save_gui_prefs, scan_workspace  # noqa: E402
+from gui.i18n import tr  # noqa: E402
 from gui.pages import (  # noqa: E402
     BootSshPage,
     BuildPage,
@@ -28,12 +29,12 @@ from gui.theme import APP_CSS  # noqa: E402
 
 
 NAV_ITEMS = [
-    ("dashboard", "🏠  Tổng quan", "Trạng thái & thao tác nhanh"),
-    ("boot", "🚀  Boot & SSH", "DFU Timer, Boot, usbmuxd, SSH"),
-    ("setup", "📦  Chuẩn bị & IPSW", "Setup, 4 IPSW, Keys & IM4M"),
-    ("build", "🔨  Build Hệ thống", "Bootchain, Kernel 4KB, RootFS"),
-    ("flash", "💾  Flash NAND", "Đổ RootFS 3GB (Clean GPT/LwVM)"),
-    ("maint", "🛠️  Bảo trì & Cứu hộ", "UI, Cydia 4KB, SSH, Rescue, Logs"),
+    ("dashboard", "nav_dashboard", "nav_dashboard_sub"),
+    ("boot", "nav_boot", "nav_boot_sub"),
+    ("setup", "nav_setup", "nav_setup_sub"),
+    ("build", "nav_build", "nav_build_sub"),
+    ("flash", "nav_flash", "nav_flash_sub"),
+    ("maint", "nav_maint", "nav_maint_sub"),
 ]
 
 
@@ -45,8 +46,13 @@ class Ios6ToolkitApp(Gtk.Application):
         )
         self.window: Gtk.ApplicationWindow | None = None
         self.prefs = load_gui_prefs()
+        pref_lang = self.prefs.get("lang", "en")
+        self.lang: str = pref_lang if pref_lang in ("en", "vi") else "en"
         self._scanning = False
+        self._updating_lang_btns = False
+        self._last_st: WorkspaceStatus | None = None
         self._pages: dict[str, Gtk.Widget] = {}
+        self._nav_labels: list[tuple[Gtk.Label, Gtk.Label, str, str]] = []
 
     def usb_port(self) -> str:
         return (self.prefs.get("usb_port") or "2222").strip()
@@ -62,6 +68,9 @@ class Ios6ToolkitApp(Gtk.Application):
         save_gui_prefs(self.prefs)
 
     def _apply_css(self) -> None:
+        settings = Gtk.Settings.get_default()
+        if settings is not None:
+            settings.set_property("gtk-application-prefer-dark-theme", False)
         provider = Gtk.CssProvider()
         provider.load_from_data(APP_CSS)
         screen = Gdk.Screen.get_default()
@@ -78,84 +87,103 @@ class Ios6ToolkitApp(Gtk.Application):
         self._apply_css()
 
         win = Gtk.ApplicationWindow(application=self)
-        win.set_default_size(1220, 820)
-        win.set_size_request(960, 640)
+        win.set_default_size(1200, 800)
+        win.set_size_request(940, 620)
         win.set_position(Gtk.WindowPosition.CENTER)
         win.set_icon_name("phone")
         self.window = win
 
-        # HeaderBar
-        hb = Gtk.HeaderBar()
-        hb.set_show_close_button(True)
-        hb.set_title("ios6-6plus Toolkit")
-        hb.set_subtitle("iPhone 6 Plus (iPhone7,1 / N56AP) — iOS 6.1.4 • A8 4 KB • no-SEP")
+        # Clean Light HeaderBar
+        self.hb = Gtk.HeaderBar()
+        self.hb.set_show_close_button(True)
+        self.hb.set_title(tr(self.lang, "app_title"))
+        self.hb.set_subtitle(tr(self.lang, "app_subtitle"))
 
-        self.hdr_usb_badge = Gtk.Label(label="USB: Đang quét...")
+        # Right side of HeaderBar: EN | VI toggle, Refresh, USB pill
+        self.lang_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self.lang_box.get_style_context().add_class("linked")
+        self.lang_box.set_tooltip_text(tr(self.lang, "hdr_lang_tip"))
+
+        self.btn_en = Gtk.ToggleButton(label="EN")
+        self.btn_en.get_style_context().add_class("lang-btn")
+        self.btn_en.set_active(self.lang == "en")
+        self.btn_en.connect("toggled", self._on_lang_toggled, "en")
+
+        self.btn_vi = Gtk.ToggleButton(label="VI")
+        self.btn_vi.get_style_context().add_class("lang-btn")
+        self.btn_vi.set_active(self.lang == "vi")
+        self.btn_vi.connect("toggled", self._on_lang_toggled, "vi")
+
+        self.lang_box.pack_start(self.btn_en, False, False, 0)
+        self.lang_box.pack_start(self.btn_vi, False, False, 0)
+        self.hb.pack_end(self.lang_box)
+
+        self.btn_refresh = Gtk.Button(label=tr(self.lang, "hdr_refresh"))
+        self.btn_refresh.get_style_context().add_class("btn-subtle")
+        self.btn_refresh.connect("clicked", lambda *_: self.trigger_refresh())
+        self.hb.pack_end(self.btn_refresh)
+
+        self.hdr_usb_badge = Gtk.Label(label=tr(self.lang, "hdr_usb_scan"))
         self.hdr_usb_badge.get_style_context().add_class("badge-info")
-        hb.pack_end(self.hdr_usb_badge)
+        self.hb.pack_end(self.hdr_usb_badge)
 
-        btn_refresh = Gtk.Button(label="↻ Quét lại")
-        btn_refresh.get_style_context().add_class("btn-subtle")
-        btn_refresh.connect("clicked", lambda *_: self.trigger_refresh())
-        hb.pack_end(btn_refresh)
+        # Left side of HeaderBar: Quick SSH
+        self.btn_quick_ssh = Gtk.Button(label=tr(self.lang, "hdr_ssh"))
+        self.btn_quick_ssh.get_style_context().add_class("btn-subtle")
+        self.btn_quick_ssh.set_tooltip_text(tr(self.lang, "hdr_ssh_tip"))
+        self.btn_quick_ssh.connect("clicked", lambda *_: self.open_ssh_default())
+        self.hb.pack_start(self.btn_quick_ssh)
 
-        btn_quick_ssh = Gtk.Button(label="💻 SSH")
-        btn_quick_ssh.get_style_context().add_class("btn-subtle")
-        btn_quick_ssh.set_tooltip_text("Mở SSH Root Shell (USB localhost:2222)")
-        btn_quick_ssh.connect("clicked", lambda *_: self.open_ssh_default())
-        hb.pack_start(btn_quick_ssh)
+        win.set_titlebar(self.hb)
 
-        win.set_titlebar(hb)
-
-        # Root layout: Horizontal [Sidebar | Right Paned(Pages / TerminalDock)]
+        # Root layout: [Minimalist Sidebar | Paned(Pages / Light TerminalDock)]
         hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         win.add(hbox)
 
-        # Left Navigation Sidebar
         nav_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         nav_col.get_style_context().add_class("nav-sidebar")
-        nav_col.set_size_request(225, -1)
+        nav_col.set_size_request(215, -1)
 
         self.nav_list = Gtk.ListBox()
         self.nav_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
-        for key, title, sub in NAV_ITEMS:
+        for key, title_key, sub_key in NAV_ITEMS:
             row = Gtk.ListBoxRow()
             row._page_key = key  # type: ignore[attr-defined]
             rb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            l1 = Gtk.Label(label=title)
+            l1 = Gtk.Label(label=tr(self.lang, title_key))
             l1.set_xalign(0.0)
-            l2 = Gtk.Label(label=sub)
+            l2 = Gtk.Label(label=tr(self.lang, sub_key))
             l2.set_xalign(0.0)
             l2.get_style_context().add_class("card-desc")
             rb.pack_start(l1, False, False, 0)
             rb.pack_start(l2, False, False, 0)
             row.add(rb)
             self.nav_list.add(row)
+            self._nav_labels.append((l1, l2, title_key, sub_key))
         self.nav_list.connect("row-selected", self._on_nav_selected)
         nav_col.pack_start(self.nav_list, True, True, 0)
 
-        # Compact hardware lock footer in sidebar
+        # Compact hardware target footer
         hw_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-        hw_box.get_style_context().add_class("card")
-        hw_l1 = Gtk.Label(label="🔒 Target Locked")
-        hw_l1.set_xalign(0.0)
-        hw_l1.get_style_context().add_class("card-title")
-        hw_l2 = Gtk.Label(label="iPhone7,1 / N56AP\nApple A8 • 4 KB\n1080×1920 @3x • no-SEP")
-        hw_l2.set_xalign(0.0)
-        hw_l2.get_style_context().add_class("mono")
-        hw_box.pack_start(hw_l1, False, False, 0)
-        hw_box.pack_start(hw_l2, False, False, 0)
+        hw_box.get_style_context().add_class("hw-footer")
+        self.hw_l1 = Gtk.Label(label=tr(self.lang, "hw_lock_title"))
+        self.hw_l1.set_xalign(0.0)
+        self.hw_l1.get_style_context().add_class("card-title")
+        self.hw_l2 = Gtk.Label(label=tr(self.lang, "hw_lock_body"))
+        self.hw_l2.set_xalign(0.0)
+        self.hw_l2.get_style_context().add_class("mono")
+        hw_box.pack_start(self.hw_l1, False, False, 0)
+        hw_box.pack_start(self.hw_l2, False, False, 0)
         nav_col.pack_end(hw_box, False, False, 4)
 
         hbox.pack_start(nav_col, False, False, 0)
 
-        # Right column: Vertical Paned (Top: Toast + Stack, Bottom: 3-tab TerminalDock)
+        # Right column: Vertical Paned (Top: Toast + Stack, Bottom: 3-tab Light TerminalDock)
         paned = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
-        paned.set_position(470)
+        paned.set_position(460)
 
         top_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
 
-        # Dismissible InfoBar toast
         self.infobar = Gtk.InfoBar()
         self.infobar.set_message_type(Gtk.MessageType.INFO)
         self.infobar.set_show_close_button(True)
@@ -166,13 +194,11 @@ class Ios6ToolkitApp(Gtk.Application):
         self.infobar.set_no_show_all(True)
         top_box.pack_start(self.infobar, False, False, 0)
 
-        # Terminal Dock (created first so pages can reference it)
-        self.dock = TerminalDock(on_toast=self.show_toast)
+        self.dock = TerminalDock(lang=self.lang, on_toast=self.show_toast)
 
-        # Page Stack
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
-        self.stack.set_transition_duration(120)
+        self.stack.set_transition_duration(100)
 
         self._pages = {
             "dashboard": DashboardPage(self.dock, self),
@@ -197,9 +223,53 @@ class Ios6ToolkitApp(Gtk.Application):
         if first_row is not None:
             self.nav_list.select_row(first_row)
 
-        # Initial + periodic non-blocking status refresh (every 4s)
         self.trigger_refresh()
         GLib.timeout_add_seconds(4, self._periodic_refresh)
+
+    def _on_lang_toggled(self, btn: Gtk.ToggleButton, lang: str) -> None:
+        if self._updating_lang_btns:
+            return
+        if not btn.get_active():
+            if self.lang == lang:
+                self._updating_lang_btns = True
+                btn.set_active(True)
+                self._updating_lang_btns = False
+            return
+        self.set_language(lang)
+
+    def set_language(self, lang: str) -> None:
+        if lang not in ("en", "vi"):
+            lang = "en"
+        self.lang = lang
+        self.update_prefs(lang=lang)
+
+        self._updating_lang_btns = True
+        self.btn_en.set_active(lang == "en")
+        self.btn_vi.set_active(lang == "vi")
+        self._updating_lang_btns = False
+
+        self.hb.set_title(tr(lang, "app_title"))
+        self.hb.set_subtitle(tr(lang, "app_subtitle"))
+        self.lang_box.set_tooltip_text(tr(lang, "hdr_lang_tip"))
+        self.btn_refresh.set_label(tr(lang, "hdr_refresh"))
+        self.btn_quick_ssh.set_label(tr(lang, "hdr_ssh"))
+        self.btn_quick_ssh.set_tooltip_text(tr(lang, "hdr_ssh_tip"))
+
+        for l1, l2, tkey, skey in self._nav_labels:
+            l1.set_text(tr(lang, tkey))
+            l2.set_text(tr(lang, skey))
+        self.hw_l1.set_text(tr(lang, "hw_lock_title"))
+        self.hw_l2.set_text(tr(lang, "hw_lock_body"))
+
+        self.dock.set_language(lang)
+        for page in self._pages.values():
+            if hasattr(page, "set_language"):
+                page.set_language(lang)
+
+        if self._last_st is not None:
+            self._update_header_badge(self._last_st)
+        else:
+            self.hdr_usb_badge.set_text(tr(lang, "hdr_usb_scan"))
 
     def _on_nav_selected(self, _listbox: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         if row is not None and hasattr(row, "_page_key"):
@@ -216,7 +286,7 @@ class Ios6ToolkitApp(Gtk.Application):
     def install_desktop_shortcut(self) -> None:
         desktop_dir = Path.home() / "Desktop"
         if not desktop_dir.is_dir():
-            self.show_toast("Không tìm thấy thư mục ~/Desktop.")
+            self.show_toast(tr(self.lang, "toast_no_desktop"))
             return
         shortcut = desktop_dir / "ios6-6plus-gui.desktop"
         launcher = ROOT / "ios6-6plus-gui.sh"
@@ -235,9 +305,9 @@ class Ios6ToolkitApp(Gtk.Application):
         try:
             shortcut.write_text(content, encoding="utf-8")
             os.chmod(shortcut, 0o755)
-            self.show_toast(f"Đã tạo shortcut ngoài Desktop: {shortcut}")
+            self.show_toast(tr(self.lang, "toast_shortcut_ok", path=str(shortcut)))
         except OSError as exc:
-            self.show_toast(f"Không thể tạo shortcut Desktop: {exc}")
+            self.show_toast(tr(self.lang, "toast_shortcut_err", err=str(exc)))
 
     def _periodic_refresh(self) -> bool:
         self.trigger_refresh()
@@ -258,28 +328,31 @@ class Ios6ToolkitApp(Gtk.Application):
 
         threading.Thread(target=_worker, daemon=True).start()
 
-    def _apply_status(self, st: WorkspaceStatus) -> bool:
-        self._scanning = False
-        for key in ("dashboard", "setup", "flash", "maint"):
-            page = self._pages.get(key)
-            if page is not None and hasattr(page, "refresh"):
-                page.refresh(st)
-
+    def _update_header_badge(self, st: WorkspaceStatus) -> None:
         ctx = self.hdr_usb_badge.get_style_context()
         for c in ("badge-ok", "badge-warn", "badge-err", "badge-info"):
             ctx.remove_class(c)
         if st.fastcharge_loaded:
             ctx.add_class("badge-err")
-            self.hdr_usb_badge.set_text("⚠ fastcharge bật!")
+            self.hdr_usb_badge.set_text(tr(self.lang, "hdr_usb_fastcharge"))
         elif st.usbmuxd_no_preflight and st.iproxy_port_open:
             ctx.add_class("badge-ok")
-            self.hdr_usb_badge.set_text(f"USB SSH :{self.usb_port()} OK")
+            self.hdr_usb_badge.set_text(tr(self.lang, "hdr_usb_ready", port=self.usb_port()))
         elif st.usbmuxd_no_preflight:
             ctx.add_class("badge-info")
-            self.hdr_usb_badge.set_text("usbmuxd --no-preflight")
+            self.hdr_usb_badge.set_text(tr(self.lang, "hdr_usb_mux"))
         else:
             ctx.add_class("badge-info")
             self.hdr_usb_badge.set_text(f"N56AP • {st.active_layout.upper()}")
+
+    def _apply_status(self, st: WorkspaceStatus) -> bool:
+        self._scanning = False
+        self._last_st = st
+        for key in ("dashboard", "setup", "flash", "maint"):
+            page = self._pages.get(key)
+            if page is not None and hasattr(page, "refresh"):
+                page.refresh(st)
+        self._update_header_badge(st)
         return False
 
 

@@ -62,7 +62,7 @@ class WorkspaceStatus:
     repos_total: int = len(REPOS)
     tools_ok: int = 0
     tools_total: int = len(TOOLS)
-    ipsw_items: list[tuple[str, str, bool, str]] = field(default_factory=list)
+    ipsw_items: list[tuple[str, str, bool, float]] = field(default_factory=list)
     boot_ok: int = 0
     boot_total: int = len(BOOT_ARTIFACTS)
     rootfs_ok: bool = False
@@ -144,11 +144,11 @@ def scan_workspace(iproxy_port: int = 2222) -> WorkspaceStatus:
         if p.is_file():
             sz = p.stat().st_size
             if sz == want_sz:
-                st.ipsw_items.append((fname, desc, True, f"{sz / (1024**3):.2f} GB"))
+                st.ipsw_items.append((fname, desc, True, sz / (1024**3)))
             else:
-                st.ipsw_items.append((fname, desc, False, f"Chưa đủ ({sz / (1024**2):.0f} MB)"))
+                st.ipsw_items.append((fname, desc, False, sz / (1024**2)))
         else:
-            st.ipsw_items.append((fname, desc, False, "Chưa tải"))
+            st.ipsw_items.append((fname, desc, False, -1.0))
 
     st.boot_ok = sum(1 for rel in BOOT_ARTIFACTS if (ROOT / rel).is_file() and (ROOT / rel).stat().st_size > 0)
     rf = ROOT / "out/rootfs_n56.dmg"
@@ -184,7 +184,7 @@ def load_gui_prefs() -> dict:
             return json.loads(p.read_text(encoding="utf-8"))
         except Exception:
             pass
-    return {"wifi_host": "", "wifi_port": "22", "usb_port": "2222"}
+    return {"lang": "en", "wifi_host": "", "wifi_port": "22", "usb_port": "2222"}
 
 
 def save_gui_prefs(prefs: dict) -> None:

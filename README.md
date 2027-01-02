@@ -485,12 +485,13 @@ Every issue below was encountered during end-to-end Linux build, NAND flashing, 
 ios6-6plus/
 ├── ios6-6plus.sh                     # Unified CLI & interactive menu (19 workflows + gui)
 ├── ios6-6plus-gui.sh                 # Native GTK3 + VTE Desktop GUI launcher
-├── gui/                              # Modular GTK3 + 3-tab VTE Desktop App (6 workflow pages + DFU timer)
-│   ├── app.py                        # Main Gtk.ApplicationWindow, HeaderBar & sidebar navigation
-│   ├── pages.py                      # 6 pages: Dashboard, Boot & SSH, Setup, Build, Flash, Maintenance/Rescue
-│   ├── terminal_dock.py              # 3-tab embedded interactive VTE terminals (Main, usbmuxd, iproxy)
+├── gui/                              # Minimalist Light-only, Bilingual (EN default / VI) GTK3 + 3-tab VTE Desktop App
+│   ├── app.py                        # Main Gtk.ApplicationWindow, HeaderBar (EN/VI toggle) & sidebar navigation
+│   ├── i18n.py                       # Complete English (default) and Vietnamese UI localization (213 keys)
+│   ├── pages.py                      # 6 pages: Overview, Boot & SSH, Setup, Build, Flash, Maintenance/Rescue
+│   ├── terminal_dock.py              # 3-tab embedded light interactive VTE terminals (Main, usbmuxd, iproxy)
 │   ├── backend.py                    # Read-only workspace, IPSW, keys, artifacts & USB daemon scanner
-│   └── theme.py                      # Native dark/slate GTK3 CSS stylesheet
+│   └── theme.py                      # Clean minimalist Light-only GTK3 CSS stylesheet
 ├── README.md                         # Full technical & step-by-step installation guide
 ├── PROJECT_STATE.md                  # Build state, verification logs & artifact SHA256s
 ├── requirements.txt                  # Python .venv dependencies
