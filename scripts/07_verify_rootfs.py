@@ -36,7 +36,9 @@ import plistlib
 import re
 import stat
 import struct
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -73,9 +75,11 @@ CRITICAL_MACHO = (
     ("usr/lib/dyld", "32", True),
     ("usr/lib/dyld64", "64", True),
     ("usr/lib/libSkeuSECompat.dylib", "32", True),
+    ("usr/lib/skeuse_tweaks.dylib", "32", True),
     ("Library/MobileSubstrate/DynamicLibraries/SkeuseFullScreen.dylib", "32", True),
     ("Library/MobileSubstrate/DynamicLibraries/SkeuseN56Enhancements.dylib", "32", True),
     ("Library/MobileSubstrate/DynamicLibraries/SkeuseTorchFix.dylib", "32", True),
+    ("Library/PreferenceBundles/N56Display.bundle/N56Display", "32", True),
     ("usr/lib/libA5sLockbot.dylib", "32", True),
     ("usr/lib/libA5sInstall.dylib", "32", True),
     ("System/Library/MediaCapture/H6ISP.mediacapture", "32", True),
@@ -126,12 +130,37 @@ def check_macho_magic(path: Path) -> tuple[bool, str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Audit hybrid iOS 6.1.4 + N56AP RootFS")
-    ap.add_argument("--rootfs", required=True, type=Path, help="Mounted RootFS directory to audit")
+    ap.add_argument("--rootfs", type=Path, default=None, help="Mounted RootFS directory to audit")
+    ap.add_argument("--dmg", type=Path, default=ROOT / "out/rootfs_n56.dmg", help="HFSX RootFS DMG to auto-mount read-only when --rootfs is omitted (requires sudo)")
     ap.add_argument("--stock-dsc", type=Path, default=None, help="Optional stock 6.1.4 dyld_shared_cache_armv7s for libobjc 4K check")
     ap.add_argument("--json-out", type=Path, default=None, help="Optional path to write JSON audit report")
     args = ap.parse_args()
 
-    rf = args.rootfs.resolve()
+    auto_mnt: Path | None = None
+    if args.rootfs is not None:
+        rf = args.rootfs.resolve()
+    else:
+        dmg_p = args.dmg.resolve()
+        if not dmg_p.is_file():
+            raise SystemExit(f"ERROR: RootFS image not found: {dmg_p} (pass --rootfs <dir> or build out/rootfs_n56.dmg first)")
+        if os.geteuid() != 0:
+            raise SystemExit(f"ERROR: Mounting {dmg_p} read-only requires root. Run: sudo {sys.executable} {__file__}")
+        auto_mnt = Path(tempfile.mkdtemp(prefix="n56_audit_ro_"))
+        subprocess.run(["mount", "-t", "hfsplus", "-o", "ro,loop", str(dmg_p), str(auto_mnt)], check=True)
+        rf = auto_mnt
+
+    try:
+        return _run_audit(rf, args)
+    finally:
+        if auto_mnt is not None:
+            subprocess.run(["umount", str(auto_mnt)], check=False)
+            try:
+                auto_mnt.rmdir()
+            except OSError:
+                pass
+
+
+def _run_audit(rf: Path, args: argparse.Namespace) -> int:
     if not (rf / "System").is_dir():
         raise SystemExit(f"ERROR: {rf} khong phai thu muc RootFS hop le")
 
@@ -368,12 +397,52 @@ def main() -> int:
         "System/Library/CoreServices/SpringBoard.app/iPhone7,1.plist",
         "System/Library/CoreServices/SpringBoard.app/FolderSwitcherBG-640h-360w@2x~iphone.png",
         "System/Library/CoreServices/SpringBoard.app/BulletinListLinen-640h-360w@2x.png",
+        "Library/PreferenceLoader/Preferences/N56Display.plist",
         "System/Library/LaunchDaemons/com.openssh.sshd.plist",
         "private/etc/ssh/sshd_config",
         "usr/share/n56_var_seed.tar.gz",
     ):
         if not (rf / req_rel).exists():
             errors.append(f"[N56_MISSING] {req_rel}")
+
+    # Verify OpenSSH 6.7p1 permanent fixes (UsePrivilegeSeparation no, Ed25519 key, no duplicate LaunchDaemon)
+    if (rf / "Library/LaunchDaemons/com.openssh.sshd.plist").exists():
+        errors.append("[SSH_DUP] Duplicate /Library/LaunchDaemons/com.openssh.sshd.plist must be removed")
+    sshd_cfg_p = rf / "private/etc/ssh/sshd_config"
+    if sshd_cfg_p.is_file():
+        stxt = sshd_cfg_p.read_text(encoding="utf-8", errors="replace")
+        for need_line in ("UsePrivilegeSeparation no", "StrictModes no", "HostKey /etc/ssh/ssh_host_ed25519_key"):
+            if need_line not in stxt:
+                errors.append(f"[SSH_CFG] Missing '{need_line}' in /private/etc/ssh/sshd_config")
+
+    # Verify Cydia BearSSL HTTPS method + 90n56-apt + virtual AppSync shim (when Cydia/APT is installed)
+    if (rf / "usr/lib/apt/methods").is_dir():
+        https_m = rf / "usr/lib/apt/methods/https"
+        if not https_m.is_file():
+            errors.append("[APT_HTTPS] Missing BearSSL /usr/lib/apt/methods/https")
+        else:
+            ok_h, kind_h = check_macho_magic(https_m)
+            if not ok_h or kind_h != "32":
+                errors.append(f"[APT_HTTPS] /usr/lib/apt/methods/https must be 32-bit armv7s Mach-O (got {kind_h})")
+        if not (rf / "private/etc/apt/apt.conf.d/90n56-apt").is_file():
+            errors.append("[APT_CFG] Missing /private/etc/apt/apt.conf.d/90n56-apt")
+    dpkg_st = rf / "private/var/lib/dpkg/status"
+    if dpkg_st.is_file() and "Package: net.angelxwind.appsyncunified" not in dpkg_st.read_text(encoding="utf-8", errors="replace"):
+        errors.append("[APPSYNC_SHIM] Missing virtual net.angelxwind.appsyncunified entry in dpkg/status")
+
+    # Verify Camera H.264 video fix (H4ISP EIS/HDR stripped from MediaToolbox/N56/AVCaptureSession.plist)
+    avc_p = rf / "System/Library/Frameworks/MediaToolbox.framework/N56/AVCaptureSession.plist"
+    if avc_p.is_file():
+        def _has_bad_avc(obj) -> bool:
+            if isinstance(obj, dict):
+                if obj.get("hdrSupported") is True or obj.get("stabilizationSupported") is True:
+                    return True
+                return any(_has_bad_avc(v) for v in obj.values())
+            if isinstance(obj, list):
+                return any(_has_bad_avc(v) for v in obj)
+            return False
+        if _has_bad_avc(plistlib.loads(avc_p.read_bytes())):
+            errors.append("[CAMERA_VIDEO] AVCaptureSession.plist still has hdrSupported/stabilizationSupported=True")
 
     print("[8/8] Final verdict...")
     summary["error_count"] = len(errors)

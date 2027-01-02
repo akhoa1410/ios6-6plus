@@ -310,7 +310,7 @@ cmd_build_boot() {
         --img4 "$ROOT/out/boot/kernelcache.n56.full.img4" \
         --meta-json "$ROOT/work/kernel_n56/patch_log_full.json"
 
-    say "[5/5] Cross-compiling 7 N56AP-specific Mach-O binaries (including SkeuseFullScreen.dylib v2)"
+    say "[5/5] Cross-compiling & verifying 10 N56AP Mach-O binaries (UI v3.4, N56Display, 4KB tweaks, BearSSL HTTPS)"
     "$PY" "$ROOT/scripts/_build_n56_bins.py"
 
     ok "Bootchain + SSH Ramdisk + minimal/full Kernels (0 errors) are ready!"

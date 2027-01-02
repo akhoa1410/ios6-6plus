@@ -64,11 +64,12 @@ rssh() {
     fi
 }
 
-# Sinh san cap khoa PEM chuan OpenSSH 6.7p1 de dam bao sshd tren iOS 6 luon len
+# Sinh san cap khoa PEM RSA/ECDSA + Ed25519 chuan OpenSSH 6.7p1 de sshd tren iOS 6 luon len
 TMP_KEYS="$(mktemp -d)"
 trap 'rm -rf "${TMP_KEYS}"' EXIT
-ssh-keygen -q -m PEM -t rsa -N "" -f "${TMP_KEYS}/ssh_host_rsa_key"
-ssh-keygen -q -m PEM -t ecdsa -N "" -f "${TMP_KEYS}/ssh_host_ecdsa_key"
+ssh-keygen -q -m PEM -t rsa -b 2048 -N "" -f "${TMP_KEYS}/ssh_host_rsa_key"
+ssh-keygen -q -m PEM -t ecdsa -b 256 -N "" -f "${TMP_KEYS}/ssh_host_ecdsa_key"
+ssh-keygen -q -t ed25519 -N "" -f "${TMP_KEYS}/ssh_host_ed25519_key"
 
 echo "=== [UI Fix 5.5\" N56AP] Ket noi SSH toi root@${SSH_HOST}:${SSH_PORT} ==="
 DEV_MODEL="$(rssh '/usr/sbin/sysctl -n hw.model 2>/dev/null || echo unknown' | tr -d '\r')"
@@ -103,12 +104,14 @@ if [ "${RAMDISK_MODE}" -eq 1 ]; then
         cat "${PREF_PLIST}" | rssh "/bin/cat > /mnt1/Library/PreferenceLoader/Preferences/N56Display.plist && /bin/chmod 644 /mnt1/Library/PreferenceLoader/Preferences/N56Display.plist && /usr/sbin/chown 0:0 /mnt1/Library/PreferenceLoader/Preferences/N56Display.plist"
     fi
 
-    echo "=== [3/4] Sua khoa host PEM cho OpenSSH 6.7p1 + /var/empty + xoa cache ban phim ==="
-    for k in ssh_host_rsa_key ssh_host_ecdsa_key; do
+    echo "=== [3/4] Sua khoa host PEM/Ed25519 + UsePrivilegeSeparation no + /var/empty + xoa cache ban phim ==="
+    rssh "/bin/rm -f /mnt1/Library/LaunchDaemons/com.openssh.sshd.plist 2>/dev/null || true"
+    for k in ssh_host_rsa_key ssh_host_ecdsa_key ssh_host_ed25519_key; do
         cat "${TMP_KEYS}/${k}" | rssh "/bin/cat > /mnt1/private/etc/ssh/${k} && /bin/chmod 600 /mnt1/private/etc/ssh/${k} && /usr/sbin/chown 0:0 /mnt1/private/etc/ssh/${k}"
         cat "${TMP_KEYS}/${k}.pub" | rssh "/bin/cat > /mnt1/private/etc/ssh/${k}.pub && /bin/chmod 644 /mnt1/private/etc/ssh/${k}.pub && /usr/sbin/chown 0:0 /mnt1/private/etc/ssh/${k}.pub"
     done
-    rssh "/bin/mkdir -p /mnt2/empty && /bin/chmod 755 /mnt2/empty && /usr/sbin/chown 0:0 /mnt2/empty; /bin/rm -rf /mnt2/mobile/Library/Caches/com.apple.keyboards/* /mnt2/tmp/doublesix_appsize.log 2>/dev/null || true"
+    rssh "if [ -f /mnt1/private/etc/ssh/sshd_config ] && ! /usr/bin/grep -q '^UsePrivilegeSeparation no' /mnt1/private/etc/ssh/sshd_config 2>/dev/null; then printf '\nUsePrivilegeSeparation no\nStrictModes no\nHostKey /etc/ssh/ssh_host_ed25519_key\n' >> /mnt1/private/etc/ssh/sshd_config; fi"
+    rssh "/bin/mkdir -p /mnt2/empty /mnt2/log && /bin/chmod 755 /mnt2/empty /mnt2/log && /usr/sbin/chown 0:0 /mnt2/empty /mnt2/log; /bin/rm -rf /mnt2/mobile/Library/Caches/com.apple.keyboards/* /mnt2/tmp/doublesix_appsize.log 2>/dev/null || true"
 
     echo "=== [4/4] Kiem tra nhanh TLS/Wi-Fi/dpkg & unmount sach ==="
     rssh "

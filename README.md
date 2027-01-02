@@ -58,8 +58,8 @@ This toolkit is **hard-locked** to the **iPhone 6 Plus (`iPhone7,1` / `N56AP`)**
 | **Video Playback & Recording** | Working | Hardware H.264 recording via `H264H2.videoencoder` + `skeuse_vtd` (`arm64` under `/usr/lib/dyld64`) with H4ISP EIS/HDR stripped from `MediaToolbox/N56/AVCaptureSession.plist`, and NEON H.264 playback via `H264H2.videodecoder` (FFmpeg). |
 | **Motion Sensors (M8)** | Working | `coremotion-oscar2-iphone7.image`, `SmartIOFirmwareT7000.bin`, `doublesix_oscar`, `CoreLocation`/`CoreMotion`/`locationd` patched to `N56`. |
 | **Audio & Microphone** | Working | `CS42L67` / `CS35L19`, `Library/Audio/Tunings/N56`, `MediaToolbox/N56`, `VirtualAudio` patched to `N56` and ad-hoc re-signed. |
-| **Cydia, Substrate & Modern TLS** | Working | Cydia `1.1.30`, Cydia Substrate `0.9.6301`, `skeuse_tweaks.dylib`, `skeuse_tlsd` (`arm64` BearSSL), updated `TrustStore.sqlite3` & `cacert.pem`, `libA5sLockbot`, and **Native AppSync v2** (`libA5sInstall.dylib` + virtual `net.angelxwind.appsyncunified 116.0` shim for signed/unsigned IPAs & Veteris). |
-| **OpenSSH Root Access** | Working | Pre-configured `sshd` (`PermitRootLogin yes`, PEM host keys compatible with OpenSSH 6.7p1, root password `alpine` + optional host public key) enabled at boot for both USB (`iproxy`) and Wi-Fi. |
+| **Cydia, Substrate & Modern TLS** | Working | Cydia `1.1.30`, Cydia Substrate `0.9.6301`, **TRUE 4 KB `skeuse_tweaks.dylib`** (fixes `MSHookFunction` `SIGBUS` on WinterBoard/Activator/RocketBootstrap), native 32-bit `armv7s` BearSSL TLS 1.2 `/usr/lib/apt/methods/https` + `90n56-apt` anti-hang config + dead-repo cleanup, `skeuse_tlsd` (`arm64` BearSSL), updated `TrustStore.sqlite3` & `cacert.pem`, `libA5sLockbot`, and **Native AppSync v2** (`libA5sInstall.dylib` + virtual `net.angelxwind.appsyncunified 116.0` shim for signed/unsigned IPAs & Veteris). |
+| **OpenSSH Root Access** | Working | Pre-configured OpenSSH 6.7p1 (`UsePrivilegeSeparation no`, `StrictModes no`, `PermitRootLogin yes`, Ed25519 + PEM RSA/ECDSA host keys, single clean `/System/Library/LaunchDaemons/com.openssh.sshd.plist`, root password `alpine` + automatic host `~/.ssh/id_*.pub` passwordless login) enabled at boot for both USB (`iproxy`) and Wi-Fi. |
 | **Cellular / Passcode / SEP** | Unsupported | Inherent limitation of the no-SEP path on Apple A8 (no `turdus_merula`). |
 
 ---
@@ -91,9 +91,9 @@ ios6-6plus/
 
 ---
 
-### Optional: Launch the Native Linux Desktop GUI (`ios6-6plus-gui.sh`)
+### Optional: Launch the Native Linux Desktop GUI (1-Click or CLI)
 
-If you prefer a graphical dashboard instead of typing commands in 3 separate terminal windows, launch the bundled **native GTK3 + VTE Desktop App** (uses Linux Mint/Ubuntu system `python3-gi` + `gir1.2-vte-2.91` — zero extra pip installs):
+If you prefer a clean graphical app instead of typing commands in 3 separate terminal windows, **double-click `iOS6-6Plus-Toolkit.desktop`** directly inside the project folder (zero terminal needed; shows the classic iOS 6 logo), or launch from CLI:
 
 ```bash
 ./ios6-6plus-gui.sh
@@ -101,7 +101,10 @@ If you prefer a graphical dashboard instead of typing commands in 3 separate ter
 ./ios6-6plus.sh gui
 ```
 
-It splits the entire workflow into **6 sidebar pages** (*Dashboard*, *Boot & SSH* with an interactive 10s+10s DFU countdown timer, *Setup & IPSW*, *Build* full + per-phase steps, *Flash NAND* 4-step wizard, *Maintenance / Cydia 4KB / OpenSSH / Rescue / Logs*) paired with a **3-tab embedded interactive terminal dock** (*Main Console*, *Tab 2 `usbmuxd --no-preflight`*, *Tab 3 `iproxy 2222`*) and a 1-click **Desktop Shortcut** creator.
+Features of the bundled **minimalist Light-only, Bilingual (`EN` default / live `VI` toggle)** GTK3 + VTE Desktop App:
+- **Interactive 9-Stage Beginner Guide (`Beginner Guide` button):** Complete zero-to-SpringBoard walkthrough with expected outputs, common pitfalls, and **32 verified one-click "Run For Me" step buttons** (keeping full `sudo` and `FLASH-N56AP` safety prompts).
+- **6 ultra-compact sidebar tabs:** *Overview*, *Boot & SSH* (with interactive `10s + 10s` DFU countdown timer), *Setup*, *Build* (full pipelines + granular `01..07` phases), *Flash* (4-step guided NAND flash), and *Repair* (UI v3.4, AppSync v2, Video, Cydia 4 KB, OpenSSH 6.7p1, Ramdisk Rescue & Logs).
+- **3-tab embedded light interactive terminal dock** (*Console*, *usbmuxd*, *iproxy*) and 1-click **Desktop & Applications Menu Shortcut** installer.
 
 ---
 

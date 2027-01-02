@@ -1,7 +1,7 @@
 # PROJECT_STATE — iOS 6.1.4 on iPhone 6 Plus (`iPhone7,1` / `N56AP`)
 
-## Current Status: COMPLETE & VERIFIED ON REAL HARDWARE (All Subsystems + Fixes Confirmed)
-Last updated: 2027-01-02 14:58 (+07:00)
+## Current Status: COMPLETE & VERIFIED ON REAL HARDWARE (All Subsystems + Fresh Installer Unified)
+Last updated: 2027-01-02 15:55 (+07:00)
 
 ---
 
@@ -40,7 +40,9 @@ Last updated: 2027-01-02 14:58 (+07:00)
      - Verified live on hardware: instant passwordless ED25519 root shell (`-sh-4.0#`) via `./ios6-6plus.sh ssh`.
 - **Packaging, Native GTK3 Desktop GUI & Public GitHub Release — COMPLETE:**
   * Unified all 20 workflows into `./ios6-6plus.sh` (`gui`, `setup`, `download-ipsw`, `fetch-im4m`, `build-boot`, `build-rootfs`, `ramdisk`, `flash`, `boot`, `boot-minimal`, `ui-fix`, `install-appsync`, `fix-video`, `fix-cydia`, `fix-ssh`, `ssh`, `rescue`, `logs`, `usb-help`, `status`).
-  * Built minimalist Light-only, Bilingual (**English default** / live **EN | VI** switcher) native Linux GTK3 + VTE Desktop GUI (`./ios6-6plus-gui.sh` + `gui/{app,i18n,guide_dialog,guide_content,pages,terminal_dock,backend,theme}.py`) with ultra-compact sidebar tabs, an interactive 9-stage **Beginner Guide** window (step-by-step instructions, expected outputs, pitfalls & direct tab jumps), 6 workflow pages, interactive 10s+10s DFU countdown timer, live non-blocking workspace/USB status badges, 3-tab light interactive VTE terminal dock (`Console`, `usbmuxd`, `iproxy`), and 1-click Desktop `.desktop` shortcut generator.
+  * Unified all live-verified hardware fixes directly into the fresh RootFS installer & auditor (`scripts/_rootfs_helper_n56.py`, `scripts/07_verify_rootfs.py`, `scripts/05_audit_kernel_n56.py`, `scripts/11_deploy_ui_fix_n56.sh`): mandatory TRUE 4 KB `skeuse_tweaks.dylib`, mandatory 32-bit `armv7s` BearSSL HTTPS (`n56_apt_http`) + `90n56-apt` + dead legacy repo filtering, duplicate `/Library/LaunchDaemons/com.openssh.sshd.plist` removal + `UsePrivilegeSeparation no` + Ed25519/PEM keys, standalone `05_audit_kernel_n56.py --profile all` and standalone `sudo ./.venv/bin/python3 scripts/07_verify_rootfs.py` read-only DMG verification.
+  * Built minimalist Light-only, Bilingual (**English default** / live **EN | VI** switcher) native Linux GTK3 + VTE Desktop GUI with iconic iOS 6 logo (`gui/icon.png`), portable double-click folder launcher (`iOS6-6Plus-Toolkit.desktop`), ultra-compact sidebar tabs, interactive 9-stage **Beginner Guide** with 32 verified one-click Run-For-Me step actions (`gui/{app,i18n,guide_dialog,guide_content,pages,terminal_dock,backend,theme}.py`), 6 workflow pages, `10s+10s` DFU timer, 3-tab light VTE terminal dock (`Console`, `usbmuxd`, `iproxy`), and trusted Desktop/Menu shortcut installer.
+  * Note on local `out/rootfs_n56.dmg`: existing local DMG (`fc3316b3...`) predates the Jan 2 Cydia 4 KB + BearSSL HTTPS + OpenSSH `UsePrivilegeSeparation no` updates (already live-applied on device); run `./ios6-6plus.sh build-rootfs` anytime to regenerate a fresh DMG containing all Jan 2 fixes baked in.
   * Public English repository: `https://github.com/akhoa1410/ios6-6plus` (`GPL-2.0-or-later`, zero Apple blobs/keys/personal paths).
 
 ---

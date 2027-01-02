@@ -1088,12 +1088,13 @@ def layer5_usb_tls_ssh_and_fstab(dst: Path, owners: dict, host_ssh_pub: Path | N
         )
     print("  [OK] Modern TLS: skeuse_tlsd + cacert.pem + TrustStore.sqlite3")
 
-    # 5.2b Anti-hang APT config + optional BearSSL HTTPS method (keep stock http untouched!)
+    # 5.2b Anti-hang APT config + BearSSL TLS 1.2 HTTPS method (keep stock http untouched!)
     apt_http_bin = N56_BINS / "n56_apt_http"
+    if not apt_http_bin.is_file():
+        raise RuntimeError(f"Thieu {apt_http_bin} — chay scripts/_build_n56_bins.py truoc!")
     if (dst / "usr/lib/apt/methods").is_dir():
-        if apt_http_bin.is_file():
-            # Keep stock /usr/lib/apt/methods/http untouched; use BearSSL TLS 1.2 for https:// repos
-            put_file(dst, owners, "usr/lib/apt/methods/https", apt_http_bin.read_bytes(), mode=0o755)
+        # Keep stock /usr/lib/apt/methods/http untouched; use BearSSL TLS 1.2 for https:// repos
+        put_file(dst, owners, "usr/lib/apt/methods/https", apt_http_bin.read_bytes(), mode=0o755)
         apt_cfg = (
             'Acquire::http::Timeout "15";\n'
             'Acquire::https::Timeout "15";\n'
@@ -1106,11 +1107,34 @@ def layer5_usb_tls_ssh_and_fstab(dst: Path, owners: dict, host_ssh_pub: Path | N
         put_file(dst, owners, "private/etc/apt/apt.conf.d/90n56-apt", apt_cfg, mode=0o644)
         print("  [OK] Configured 90n56-apt + BearSSL TLS 1.2 https method (stock http preserved)")
 
+        # Comment out dead legacy Cydia repos if pre-populated so Cydia never stalls on first refresh
+        dead_rx = re.compile(r"^\s*deb\s+.*(modmyi\.com|zodttd\.com|ultrasn0w\.com|macciti\.com)", re.I)
+        for src_rel in (
+            "private/etc/apt/sources.list.d/cydia.list",
+            "private/var/mobile/Library/Caches/com.saurik.Cydia/sources.list",
+        ):
+            sp_list = dst / src_rel
+            if sp_list.is_file() and not sp_list.is_symlink():
+                lines = sp_list.read_text(encoding="utf-8", errors="replace").splitlines(True)
+                changed = 0
+                new_lines = []
+                for ln in lines:
+                    if dead_rx.search(ln):
+                        new_lines.append("# [n56-dead-repo] " + ln)
+                        changed += 1
+                    else:
+                        new_lines.append(ln)
+                if changed:
+                    uid = 501 if "/mobile/" in src_rel else 0
+                    put_file(dst, owners, src_rel, "".join(new_lines).encode("utf-8"), mode=0o644, uid=uid, gid=uid)
+                    print(f"  [OK] Commented out {changed} dead legacy repo(s) in /{src_rel}")
+
     # 5.2c Replace DoubleSix 16KB skeuse_tweaks.dylib with TRUE 4KB N56AP build (fixes SIGBUS in MSHookFunction!)
     tw_bin = N56_BINS / "skeuse_tweaks.dylib"
-    if tw_bin.is_file():
-        put_file(dst, owners, "usr/lib/skeuse_tweaks.dylib", tw_bin.read_bytes(), mode=0o755)
-        print("  [OK] Installed TRUE 4KB skeuse_tweaks.dylib (fixes 16KB _poke self-unmap SIGBUS on MSHookFunction)")
+    if not tw_bin.is_file():
+        raise RuntimeError(f"Thieu {tw_bin} — chay scripts/_build_n56_bins.py truoc!")
+    put_file(dst, owners, "usr/lib/skeuse_tweaks.dylib", tw_bin.read_bytes(), mode=0o755)
+    print("  [OK] Installed TRUE 4KB skeuse_tweaks.dylib (fixes 16KB _poke self-unmap SIGBUS on MSHookFunction)")
 
     # 5.3 Dam bao OpenSSH (sshd) + OpenSSL luon co mat (ke ca offline 100%)
     if not (dst / "usr/sbin/sshd").is_file():
@@ -1176,6 +1200,12 @@ def layer5_usb_tls_ssh_and_fstab(dst: Path, owners: dict, host_ssh_pub: Path | N
         owners["private/var/root/.ssh"] = [0, 0, 0o700, stat.S_IFDIR]
         put_file(dst, owners, "private/var/root/.ssh/authorized_keys", host_ssh_pub.read_bytes(), mode=0o600)
 
+    # Remove duplicate /Library/LaunchDaemons/com.openssh.sshd.plist from openssh .deb (prevents port 22 conflict!)
+    dup_sshd = dst / "Library/LaunchDaemons/com.openssh.sshd.plist"
+    if dup_sshd.exists() or dup_sshd.is_symlink():
+        dup_sshd.unlink()
+        owners.pop("Library/LaunchDaemons/com.openssh.sshd.plist", None)
+
     # LaunchDaemon OpenSSH trong System/Library/LaunchDaemons de luon chay ngay tu boot dau
     sshd_plist = {
         "Label": "com.openssh.sshd",
@@ -1187,7 +1217,7 @@ def layer5_usb_tls_ssh_and_fstab(dst: Path, owners: dict, host_ssh_pub: Path | N
     }
     sshd_plist_bytes = plistlib.dumps(sshd_plist, fmt=plistlib.FMT_XML)
     put_file(dst, owners, "System/Library/LaunchDaemons/com.openssh.sshd.plist", sshd_plist_bytes, mode=0o644)
-    print("  [OK] OpenSSH root enabled at boot (System/Library/LaunchDaemons/com.openssh.sshd.plist)")
+    print("  [OK] OpenSSH root enabled at boot (System/Library/LaunchDaemons/com.openssh.sshd.plist, duplicate removed)")
 
     # 5.4 Go bo cc_fips_test & ubd & OTA daemons
     for rm_ld in (

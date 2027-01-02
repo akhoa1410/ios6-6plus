@@ -206,14 +206,40 @@ def verify_img4_roundtrip(
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Audit patched N56AP kernelcache (0-error gate)")
-    ap.add_argument("--stock-raw", required=True)
-    ap.add_argument("--patched-raw", required=True)
+    ap.add_argument("--profile", choices=["minimal", "full", "all"], default=None,
+                    help="Convenience profile mode (auto-resolves stock/patched/img4/meta paths)")
+    ap.add_argument("--stock-raw", default=None)
+    ap.add_argument("--patched-raw", default=None)
     ap.add_argument("--img4", default=None)
     ap.add_argument("--extra", default=str(ROOT_DIR / "work" / "orig_n56" / "kernelcache.release.n56.extra"))
     ap.add_argument("--meta-json", default=None)
     ap.add_argument("--out-json", default=None)
     args = ap.parse_args()
 
+    if args.profile is not None:
+        profiles = ["minimal", "full"] if args.profile == "all" else [args.profile]
+        stock_default = str(ROOT_DIR / "work" / "orig_n56" / "kernelcache.release.n56.raw")
+        overall_rc = 0
+        for prof in profiles:
+            sub_args = argparse.Namespace(
+                stock_raw=args.stock_raw or stock_default,
+                patched_raw=str(ROOT_DIR / "work" / "kernel_n56" / f"kernelcache.n56.{prof}.patched.raw"),
+                img4=str(ROOT_DIR / "out" / "boot" / f"kernelcache.n56.{prof}.img4"),
+                extra=args.extra,
+                meta_json=str(ROOT_DIR / "work" / "kernel_n56" / f"patch_log_{prof}.json"),
+                out_json=args.out_json if len(profiles) == 1 else None,
+            )
+            rc = _audit_one(sub_args)
+            if rc != 0:
+                overall_rc = rc
+        return overall_rc
+
+    if not args.stock_raw or not args.patched_raw:
+        ap.error("Either --profile {minimal,full,all} or both --stock-raw and --patched-raw are required.")
+    return _audit_one(args)
+
+
+def _audit_one(args: argparse.Namespace) -> int:
     stock_path = Path(args.stock_raw)
     patched_path = Path(args.patched_raw)
     stock = stock_path.read_bytes()
