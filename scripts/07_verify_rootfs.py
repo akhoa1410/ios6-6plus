@@ -444,6 +444,28 @@ def _run_audit(rf: Path, args: argparse.Namespace) -> int:
         if _has_bad_avc(plistlib.loads(avc_p.read_bytes())):
             errors.append("[CAMERA_VIDEO] AVCaptureSession.plist still has hdrSupported/stabilizationSupported=True")
 
+    # Verify unified 122+ modern Root CA TrustStore.sqlite3 & _securityd (64:0) ownership
+    ts_p = rf / "private/var/Keychains/TrustStore.sqlite3"
+    if not ts_p.is_file():
+        errors.append("[TRUSTSTORE] Missing /private/var/Keychains/TrustStore.sqlite3")
+    else:
+        import sqlite3
+        try:
+            con = sqlite3.connect(f"file:{ts_p}?mode=ro", uri=True)
+            chk = con.execute("PRAGMA integrity_check").fetchone()[0]
+            ts_cnt = int(con.execute("SELECT COUNT(*) FROM tsettings").fetchone()[0])
+            con.close()
+            if chk != "ok":
+                errors.append(f"[TRUSTSTORE] SQLite integrity_check failed: {chk}")
+            if ts_cnt < 100:
+                errors.append(f"[TRUSTSTORE] Expected >= 100 modern Root CAs, found only {ts_cnt}")
+        except Exception as e:
+            errors.append(f"[TRUSTSTORE] Unreadable TrustStore.sqlite3: {e}")
+        if os.geteuid() == 0:
+            st_ts = os.lstat(ts_p)
+            if st_ts.st_uid != 64:
+                errors.append(f"[TRUSTSTORE_OWNER] TrustStore.sqlite3 owned by UID {st_ts.st_uid} (must be 64 _securityd)")
+
     print("[8/8] Final verdict...")
     summary["error_count"] = len(errors)
     summary["warning_count"] = len(warnings)

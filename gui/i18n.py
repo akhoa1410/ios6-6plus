@@ -239,7 +239,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "btn_ssh_dfu": "Fix OpenSSH from DFU (--dfu)",
         "btn_ssh_insp": "Inspect OpenSSH (--inspect)",
         "p6_c3b_title": "4. Modern Root CA Certificates & Profile Installer (tlsroot Fix)",
-        "p6_c3b_desc": "Installs all 122+ modern Mozilla + Apple Root CAs into TrustStore.sqlite3 and fixes /var/Keychains (64:64) & ConfigurationProfiles (501:501) so Safari profile/cert installs work.",
+        "p6_c3b_desc": "Installs all 122+ modern Mozilla + Apple Root CAs into TrustStore.sqlite3 and fixes /var/Keychains (64:0) & ConfigurationProfiles (501:501) so Safari profile/cert installs work.",
         "btn_certs_live": "Fix Root CAs & Profiles (Live / Ramdisk)",
         "btn_certs_dfu": "Fix Root CAs from DFU (--dfu)",
         "btn_certs_insp": "Inspect TrustStore (--inspect)",
@@ -307,9 +307,10 @@ STRINGS: dict[str, dict[str, str]] = {
             "16:9 Wallpaper preview & DarkSix compatibility, 60 FPS CAEAGLLayer queue, 0 ms SpringBoard app-delete fix) "
             "+ Settings → N56AP Display (N56Display.bundle).\n"
             "• TRUE 4 KB skeuse_tweaks.dylib (fixes 16 KB _poke self-unmap SIGBUS on WinterBoard/Activator/RocketBootstrap), "
-            "native 32-bit BearSSL TLS 1.2 n56_apt_http + 90n56-apt, Native AppSync v2 + Veteris shim, H.264 Athena "
-            "video recording fix, OpenSSH 6.7p1 live fix (UsePrivilegeSeparation no + Ed25519), non-destructive Ramdisk "
-            "Rescue, unified CLI (ios6-6plus.sh) & this native Linux GTK3 + VTE Desktop GUI with 9-stage Beginner Guide.\n\n"
+            "native 32-bit BearSSL TLS 1.2 n56_apt_http + 90n56-apt, 122+ modern Root CA TrustStore builder & Keychains "
+            "(64:0) fix (fix-certs), Native AppSync v2 + Veteris shim, H.264 Athena video recording fix, OpenSSH 6.7p1 "
+            "live fix (UsePrivilegeSeparation no + Ed25519), non-destructive Ramdisk Rescue, unified CLI (ios6-6plus.sh) "
+            "& this native Linux GTK3 + VTE Desktop GUI with 9-stage Beginner Guide.\n\n"
             "License: GNU General Public License v2.0 or later (GPL-2.0-or-later).\n"
             "Redistribution Notice: Contains zero Apple firmware, IPSWs, DMGs, kernelcaches, kexts, or decryption keys."
         ),
@@ -554,7 +555,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "btn_ssh_dfu": "Fix OpenSSH từ DFU (--dfu)",
         "btn_ssh_insp": "Kiểm tra OpenSSH (--inspect)",
         "p6_c3b_title": "4. Chứng chỉ Root CA hiện đại & Cài hồ sơ (Fix tlsroot.litten.ca)",
-        "p6_c3b_desc": "Cài đủ 122+ chứng chỉ Root CA Mozilla + Apple vào TrustStore.sqlite3 và sửa quyền /var/Keychains (64:64) & ConfigurationProfiles (501:501) để cài hồ sơ/chứng chỉ từ Safari.",
+        "p6_c3b_desc": "Cài đủ 122+ chứng chỉ Root CA Mozilla + Apple vào TrustStore.sqlite3 và sửa quyền /var/Keychains (64:0) & ConfigurationProfiles (501:501) để cài hồ sơ/chứng chỉ từ Safari.",
         "btn_certs_live": "Cài 122+ Root CA & Fix Hồ sơ (Live)",
         "btn_certs_dfu": "Fix Root CA từ DFU (--dfu)",
         "btn_certs_insp": "Kiểm tra TrustStore (--inspect)",
@@ -622,9 +623,10 @@ STRINGS: dict[str, dict[str, str]] = {
             "preview Hình nền 16:9 & tương thích DarkSix, hàng đợi 60 FPS CAEAGLLayer, xóa app 0 ms trên SpringBoard) "
             "+ Cài đặt → N56AP Display (N56Display.bundle).\n"
             "• skeuse_tweaks.dylib chuẩn 4 KB thật (dứt điểm SIGBUS trên WinterBoard/Activator/RocketBootstrap), "
-            "n56_apt_http BearSSL TLS 1.2 32-bit + 90n56-apt, Native AppSync v2 + shim Veteris, vá quay video H.264 "
-            "Athena, sửa OpenSSH 6.7p1 (UsePrivilegeSeparation no + Ed25519), Cứu hộ Ramdisk không mất dữ liệu, "
-            "CLI hợp nhất (ios6-6plus.sh) & App GUI GTK3 + VTE kèm Hướng dẫn Người mới 9 giai đoạn.\n\n"
+            "n56_apt_http BearSSL TLS 1.2 32-bit + 90n56-apt, bộ nạp 122+ Root CA TrustStore & sửa quyền Keychains (64:0) "
+            "(fix-certs), Native AppSync v2 + shim Veteris, vá quay video H.264 Athena, sửa OpenSSH 6.7p1 "
+            "(UsePrivilegeSeparation no + Ed25519), Cứu hộ Ramdisk không mất dữ liệu, CLI hợp nhất (ios6-6plus.sh) "
+            "& App GUI GTK3 + VTE kèm Hướng dẫn Người mới 9 giai đoạn.\n\n"
             "Giấy phép: GNU General Public License v2.0 trở lên (GPL-2.0-or-later).\n"
             "Lưu ý pháp lý: Kho mã nguồn không chứa firmware Apple, IPSW, DMG, kernelcache, kext hay khóa giải mã."
         ),

@@ -4,7 +4,7 @@
 # Install ALL 122+ modern Root CA certificates (ISRG Root X1/X2, DigiCert G2-G5,
 # Google GTS Root R1/R3/R4, Apple Root CA G2/G3, GlobalSign, Sectigo/USERTrust,
 # Amazon, Microsoft, SSL.com, GoDaddy, etc.) directly into iOS 6.1.4 TrustStore
-# AND repair /private/var/Keychains (64:64 _securityd) + ConfigurationProfiles
+# AND repair /private/var/Keychains (64:0 _securityd:wheel) + ConfigurationProfiles
 # (501:501 mobile) so manual profile/certificate installs from Safari (including
 # tlsroot.litten.ca) verify and install cleanly on iPhone 6 Plus (N56AP).
 #
@@ -238,7 +238,7 @@ fi
 
 echo ""
 echo "=============================================================================="
-echo " [DONE] 122+ Modern Root CAs + Keychains (64:64) + profiled (501:501) FIXED!"
+echo " [DONE] 122+ Modern Root CAs + Keychains (64:0) + profiled (501:501) FIXED!"
 echo "   - Every modern Root CA (ISRG X1/X2, DigiCert G2-G5, Google GTS R1/R3/R4,"
 echo "     Apple G2/G3, Sectigo, GlobalSign, Amazon, Microsoft, SSL.com) is now"
 echo "     installed directly in TrustStore.sqlite3 — no need to tap certs on"

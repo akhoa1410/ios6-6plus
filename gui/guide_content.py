@@ -534,6 +534,13 @@ GUIDE_STEPS: dict[str, list[dict]] = {
                     "note": "Put phone in DFU first: repairs OpenSSH 6.7p1 + installs your local SSH public key.",
                 },
                 {
+                    "label": "Fix 122+ Root CAs (Live)",
+                    "kind": "cmd",
+                    "value": "./ios6-6plus.sh fix-certs",
+                    "style": "btn-success",
+                    "note": "Installs all 122+ modern Mozilla + Apple Root CAs into TrustStore.sqlite3 & fixes Keychains (64:0).",
+                },
+                {
                     "label": "Ramdisk Inspect",
                     "kind": "cmd",
                     "value": "./ios6-6plus.sh rescue --inspect",
@@ -1059,6 +1066,13 @@ GUIDE_STEPS: dict[str, list[dict]] = {
                     "value": "./ios6-6plus.sh fix-ssh --dfu",
                     "style": "btn-primary",
                     "note": "Đưa máy vào DFU trước: sửa OpenSSH 6.7p1 + tự nạp SSH public key máy Linux.",
+                },
+                {
+                    "label": "Cài 122+ Root CA (Live)",
+                    "kind": "cmd",
+                    "value": "./ios6-6plus.sh fix-certs",
+                    "style": "btn-success",
+                    "note": "Nạp đủ 122+ Root CA Mozilla + Apple vào TrustStore.sqlite3 & sửa quyền Keychains (64:0).",
                 },
                 {
                     "label": "Chẩn đoán Ramdisk",

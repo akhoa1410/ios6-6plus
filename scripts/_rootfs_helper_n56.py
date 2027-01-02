@@ -1072,7 +1072,7 @@ def layer5_usb_tls_ssh_and_fstab(dst: Path, owners: dict, host_ssh_pub: Path | N
         put_file(dst, owners, "usr/share/skeuse/cacert.pem", SKEUSE_CACERT.read_bytes(), mode=0o644)
         put_file(dst, owners, "private/etc/ssl/certs/cacert.pem", SKEUSE_CACERT.read_bytes(), mode=0o644)
     # Build unified 122+ modern Root CA TrustStore.sqlite3 (Mozilla NSS + Apple G2/G3)
-    # AND set proper _securityd (64:64) ownership on /private/var/Keychains + mobile (501:501) on ConfigurationProfiles!
+    # AND set proper _securityd:wheel (64:0) ownership on /private/var/Keychains + mobile (501:501) on ConfigurationProfiles!
     from _truststore_n56 import build_truststore_bytes
 
     ts_bytes, ts_count = build_truststore_bytes()

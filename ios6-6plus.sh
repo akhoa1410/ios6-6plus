@@ -22,7 +22,7 @@
 #   ./ios6-6plus.sh fix-video          # Patch N56 AVCaptureSession.plist (disable H4ISP EIS/HDR) for video recording
 #   ./ios6-6plus.sh fix-cydia          # Deploy 4KB skeuse_tweaks + BearSSL TLS 1.2 HTTPS + APT tuning (--dfu/--inspect/--revert)
 #   ./ios6-6plus.sh fix-ssh            # Repair OpenSSH 6.7p1 (UsePrivilegeSeparation no + PEM/Ed25519 keys, --dfu/--inspect)
-#   ./ios6-6plus.sh fix-certs          # Install 122+ modern Root CAs (TrustStore) & fix Keychains 64:64 / profiled (--dfu/--inspect)
+#   ./ios6-6plus.sh fix-certs          # Install 122+ modern Root CAs (TrustStore) & fix Keychains 64:0 / profiled (--dfu/--inspect)
 #   ./ios6-6plus.sh ssh [host] [port]  # Open interactive SSH shell (default localhost:2222, or <wifi_ip> 22)
 #   ./ios6-6plus.sh rescue             # Diagnose/rescue Cydia black screen via SSH Ramdisk (--inspect/--fix)
 #   ./ios6-6plus.sh logs               # Collect dmesg, syslog, processes, IOReg & 10 latest crash logs
@@ -389,7 +389,7 @@ menu() {
  13) Fix video recording (strip H4ISP EIS/HDR in AVCaptureSession.plist)
  14) Fix Cydia tweaks (4KB) + BearSSL HTTPS + APT timeouts (fix-cydia)
  15) Fix OpenSSH 6.7p1 on Live iOS 6 (UsePrivilegeSeparation no + keys, fix-ssh)
- 16) Fix Root CA Certs & Profiles (122+ CAs + Keychains 64:64, fix-certs)
+ 16) Fix Root CA Certs & Profiles (122+ CAs + Keychains 64:0, fix-certs)
  17) Open interactive SSH shell into iPhone (ssh)
  18) Rescue Cydia black screen / AppSync conflict via Ramdisk (rescue)
  19) Collect debug logs & 10 latest crash logs (logs)
