@@ -1018,6 +1018,336 @@ static void n56_install_uninstall_fix(void) {
         encoding="utf-8",
     )
 
+    # 8. Wallpaper Preview (16:9 -568h) + DarkSix Compatibility Fix (v3.6):
+    #   (a) Stock iOS 6 PLIsTallScreen() checks exact currentMode.size == (640, 1136), which
+    #       returns FALSE on 1080x1920 (N56AP), causing Settings -> Brightness & Wallpaper to
+    #       load the 3:2 iPhone 4S overlays (226x328) and vertically squish both Lock/Home
+    #       Screen previews & miniature Home Screen app icons. Redirect the overlay lookups
+    #       to the 16:9 _2only_-568h@2x assets (226x385 = 113x192.5pt) at exact scale 2.0f.
+    #   (b) DarkSix.dylib's -[UIImageView setImage:] / didMoveToSuperview darkens/inverts all
+    #       UIImageViews inside any UITableViewCell (including WallpaperPreviewCell), turning
+    #       Lock Screen clock text pitch-black and muddying/darkening miniature app icons.
+    #       Promote WallpaperPreviewCell's 5 preview UIImageViews to a 0-ivar UIImageView
+    #       subclass prefixed "UIAlert..." (which DarkSix's skipView exempts) so previews
+    #       render crisp white clock text and bright full-color mini icons.
+    #   (c) DarkSix's -[UILabel setShadowColor:] (and CGContextSetShadowWithColor) does not
+    #       exempt UIActionSheet/UIAlertButton and rewrites the light/white (0,+1) button
+    #       highlight shadow to solid near-black (white=0.15, alpha=1.0), doubling every
+    #       black glyph stroke on "Set Lock Screen / Set Home Screen / Set Both". Strip the
+    #       corrupted shadow inside UIActionSheet/UIAlertButton when DarkSix is loaded.
+    (src_dir / "n56_wallpaper_darksix_fix.m").write_text(
+        r'''#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/sysctl.h>
+#include <mach-o/dyld.h>
+
+extern Class objc_getClass(const char *name);
+extern const char *object_getClassName(id obj);
+extern Class object_getClass(id obj);
+extern Class object_setClass(id obj, Class cls);
+extern Class objc_allocateClassPair(Class superclass, const char *name, size_t extraBytes);
+extern void objc_registerClassPair(Class cls);
+extern void *class_getInstanceMethod(Class cls, SEL name);
+extern void *class_getClassMethod(Class cls, SEL name);
+extern void *method_setImplementation(void *m, void *imp);
+extern void *class_getInstanceVariable(Class cls, const char *name);
+extern long ivar_getOffset(void *ivar);
+extern size_t CGColorGetNumberOfComponents(void *color);
+extern const float *CGColorGetComponents(void *color);
+
+@interface NSObject
+- (signed char)isKindOfClass:(Class)cls;
+- (signed char)isEqualToString:(id)s;
+- (id)pathForResource:(id)name ofType:(id)ofType;
++ (id)imageNamed:(id)name inBundle:(id)bundle;
++ (id)imageWithContentsOfFile:(id)path;
++ (id)imageWithCGImage:(void *)cg scale:(float)scale orientation:(int)orientation;
+- (float)scale;
+- (void *)CGImage;
+- (void)setContentMode:(int)mode;
+- (void)setClipsToBounds:(signed char)clip;
+- (id)superview;
+- (id)subviews;
+- (unsigned)count;
+- (id)objectAtIndex:(unsigned)idx;
+- (id)textColor;
+- (id)shadowColor;
+- (void)setShadowColor:(id)color;
+- (void)setTitleShadowColor:(id)color forState:(unsigned)state;
+- (id)titleLabel;
+- (void)setNeedsDisplay;
+- (void *)CGColor;
+@end
+
+static int gDarkSixChecked;
+static int gDarkSixPresent;
+static Class gSafePreviewImgCls;
+static int gWallPreviewHooked;
+
+static int n56HasDarkSix(void) {
+    if (gDarkSixChecked && gDarkSixPresent) return 1;
+    uint32_t cnt = _dyld_image_count();
+    for (uint32_t i = 0; i < cnt; i++) {
+        const char *nm = _dyld_get_image_name(i);
+        if (nm && strstr(nm, "DarkSix")) {
+            gDarkSixPresent = 1;
+            gDarkSixChecked = 1;
+            return 1;
+        }
+    }
+    gDarkSixChecked = 1;
+    return 0;
+}
+
+static float n56ColorLuma(id uiColor, float *outAlpha) {
+    if (outAlpha) *outAlpha = 0.0f;
+    if (!uiColor) return -1.0f;
+    void *cg = [uiColor CGColor];
+    if (!cg) return -1.0f;
+    size_t n = CGColorGetNumberOfComponents(cg);
+    const float *c = CGColorGetComponents(cg);
+    if (!c) return -1.0f;
+    if (n == 2) {
+        if (outAlpha) *outAlpha = c[1];
+        return c[0];
+    }
+    if (n == 4) {
+        if (outAlpha) *outAlpha = c[3];
+        return 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
+    }
+    return -1.0f;
+}
+
+/* --- Fix #1: 16:9 -568h Wallpaper.bundle overlays at exact scale 2.0f --- */
+static id (*origImageNamedInBundle)(id, SEL, id, id);
+static id n56ImageNamedInBundle(id self, SEL cmd, id name, id bundle) {
+    int isWallOverlay = 0;
+    id mapped = name;
+    if (name && [name isKindOfClass:objc_getClass("NSString")]) {
+        if ([name isEqualToString:@"homeScreenFrameOverlay"]) {
+            mapped = @"homeScreenFrameOverlay_2only_-568h";
+            isWallOverlay = 1;
+        } else if ([name isEqualToString:@"lockScreenOverlay"]) {
+            mapped = @"lockScreenOverlay_2only_-568h";
+            isWallOverlay = 1;
+        } else if ([name isEqualToString:@"lockScreenOverlayiPod"]) {
+            mapped = @"lockScreenOverlayiPod_2only_-568h";
+            isWallOverlay = 1;
+        } else if ([name isEqualToString:@"homeScreenFrameOverlay_2only_-568h"] ||
+                   [name isEqualToString:@"lockScreenOverlay_2only_-568h"] ||
+                   [name isEqualToString:@"lockScreenOverlayiPod_2only_-568h"]) {
+            isWallOverlay = 1;
+        }
+    }
+    id img = origImageNamedInBundle(self, cmd, mapped, bundle);
+    if (isWallOverlay) {
+        if (!img && bundle) {
+            id p = [bundle pathForResource:mapped ofType:@"png"];
+            if (p) img = [self imageWithContentsOfFile:p];
+        }
+        if (img && [img scale] != 2.0f) {
+            void *cg = [img CGImage];
+            if (cg) {
+                id fixed = [self imageWithCGImage:cg scale:2.0f orientation:0];
+                if (fixed) img = fixed;
+            }
+        }
+    }
+    return img;
+}
+
+/* --- Fix #2: Protect WallpaperPreviewCell subviews from DarkSix darkening --- */
+static void (*origWallCreateViews)(id, SEL);
+static void (*origWallLayoutSubviews)(id, SEL);
+
+static void n56ProtectWallpaperPreviewCell(id cell) {
+    if (!cell) return;
+    Class cls = object_getClass(cell);
+    Class uiImgCls = objc_getClass("UIImageView");
+    if (!cls || !uiImgCls) return;
+    int darkSix = n56HasDarkSix();
+    if (darkSix && !gSafePreviewImgCls) {
+        Class existing = objc_getClass("UIAlertSafePreviewImageView");
+        if (existing) {
+            gSafePreviewImgCls = existing;
+        } else {
+            Class pair = objc_allocateClassPair(uiImgCls, "UIAlertSafePreviewImageView", 0);
+            if (pair) {
+                objc_registerClassPair(pair);
+                gSafePreviewImgCls = pair;
+            }
+        }
+    }
+    static const char *const kIvars[5] = {
+        "_lockScreenOverlayView",
+        "_homeScreenFrameOverlayView",
+        "_homeScreenIconsView",
+        "_lockScreenWallpaperThumbnailView",
+        "_homeScreenWallpaperThumbnailView",
+    };
+    for (int i = 0; i < 5; i++) {
+        void *iv = class_getInstanceVariable(cls, kIvars[i]);
+        if (!iv) continue;
+        id v = *(id *)((char *)cell + ivar_getOffset(iv));
+        if (!v) continue;
+        if (darkSix && gSafePreviewImgCls && object_getClass(v) == uiImgCls) {
+            object_setClass(v, gSafePreviewImgCls);
+        }
+        if (i == 2) {
+            [v setContentMode:1];  /* ScaleAspectFit: keep mini icons crisp & un-squished */
+            [v setClipsToBounds:1];
+        } else if (i >= 3) {
+            [v setContentMode:2];  /* ScaleAspectFill: fill 16:9 thumbnail cleanly */
+            [v setClipsToBounds:1];
+        }
+    }
+}
+
+static void n56WallCreateViews(id self, SEL cmd) {
+    origWallCreateViews(self, cmd);
+    n56ProtectWallpaperPreviewCell(self);
+}
+
+static void n56WallLayoutSubviews(id self, SEL cmd) {
+    n56ProtectWallpaperPreviewCell(self);
+    origWallLayoutSubviews(self, cmd);
+    n56ProtectWallpaperPreviewCell(self);
+}
+
+static void n56HookWallpaperPreviewCell(void) {
+    if (gWallPreviewHooked) return;
+    Class cls = objc_getClass("WallpaperPreviewCell");
+    if (!cls) return;
+    void *mCreate = class_getInstanceMethod(cls, @selector(_createViews));
+    void *mLayout = class_getInstanceMethod(cls, @selector(layoutSubviews));
+    if (mCreate)
+        origWallCreateViews = (void (*)(id, SEL))method_setImplementation(mCreate, (void *)n56WallCreateViews);
+    if (mLayout)
+        origWallLayoutSubviews = (void (*)(id, SEL))method_setImplementation(mLayout, (void *)n56WallLayoutSubviews);
+    if (mCreate || mLayout)
+        gWallPreviewHooked = 1;
+}
+
+static void n56OnImageAdded(const struct mach_header *mh, intptr_t slide) {
+    (void)mh;
+    (void)slide;
+    n56HookWallpaperPreviewCell();
+}
+
+/* --- Fix #3: Strip DarkSix's corrupted near-black shadow on UIActionSheet buttons --- */
+static int n56IsInsideActionSheetOrAlert(id view) {
+    id v = view;
+    for (int depth = 0; v && depth < 8; depth++) {
+        const char *cn = object_getClassName(v);
+        if (cn && (strncmp(cn, "UIActionSheet", 13) == 0 ||
+                   strncmp(cn, "UIAlertButton", 13) == 0 ||
+                   strncmp(cn, "UIThreePartButton", 17) == 0 ||
+                   strncmp(cn, "UIAlertView", 11) == 0 ||
+                   strncmp(cn, "_UIAlert", 8) == 0)) {
+            return 1;
+        }
+        v = [v superview];
+    }
+    return 0;
+}
+
+static void (*origLabelSetShadowColor)(id, SEL, id);
+static void n56LabelSetShadowColor(id self, SEL cmd, id color) {
+    if (color && n56HasDarkSix() && n56IsInsideActionSheetOrAlert(self)) {
+        float a = 0.0f;
+        float lum = n56ColorLuma(color, &a);
+        if (a > 0.05f && lum > 0.55f) {
+            color = 0;
+        }
+    }
+    origLabelSetShadowColor(self, cmd, color);
+}
+
+static void n56CleanActionSheetLabels(id view, int depth) {
+    if (!view || depth > 6) return;
+    Class lblCls = objc_getClass("UILabel");
+    Class btnCls = objc_getClass("UIButton");
+    if (lblCls && [view isKindOfClass:lblCls]) {
+        id tc = [view textColor];
+        id sc = [view shadowColor];
+        if (tc && sc) {
+            float ta = 0.0f;
+            float tl = n56ColorLuma(tc, &ta);
+            if (ta > 0.05f && tl >= 0.0f && tl < 0.45f) {
+                [view setShadowColor:0];
+                [view setNeedsDisplay];
+            }
+        }
+    } else if (btnCls && [view isKindOfClass:btnCls]) {
+        id tlView = [view titleLabel];
+        if (tlView) {
+            id tc = [tlView textColor];
+            float ta = 0.0f;
+            float tl = tc ? n56ColorLuma(tc, &ta) : -1.0f;
+            if (ta > 0.05f && tl >= 0.0f && tl < 0.45f) {
+                [view setTitleShadowColor:0 forState:0];
+                [view setTitleShadowColor:0 forState:1];
+            }
+        }
+    }
+    id subs = [view subviews];
+    if (subs) {
+        unsigned cnt = [subs count];
+        for (unsigned i = 0; i < cnt; i++) {
+            n56CleanActionSheetLabels([subs objectAtIndex:i], depth + 1);
+        }
+    }
+}
+
+static void (*origActionSheetLayout)(id, SEL);
+static void n56ActionSheetLayout(id self, SEL cmd) {
+    origActionSheetLayout(self, cmd);
+    if (n56HasDarkSix()) {
+        n56CleanActionSheetLabels(self, 0);
+    }
+}
+
+@interface N56WallpaperDarkSixFix : NSObject
+@end
+@implementation N56WallpaperDarkSixFix
++ (void)load {
+    char model[32] = {0};
+    size_t sz = sizeof(model);
+    if (sysctlbyname("hw.model", model, &sz, 0, 0) ||
+        (strncmp(model, "N56", 3) && strncmp(model, "N66", 3) && strncmp(model, "N71", 3)))
+        return;
+
+    Class uiImage = objc_getClass("UIImage");
+    if (!uiImage) return;
+
+    void *mNamedInBundle = class_getClassMethod(uiImage, @selector(imageNamed:inBundle:));
+    if (mNamedInBundle)
+        origImageNamedInBundle = (id (*)(id, SEL, id, id))method_setImplementation(mNamedInBundle, (void *)n56ImageNamedInBundle);
+
+    n56HookWallpaperPreviewCell();
+    _dyld_register_func_for_add_image(n56OnImageAdded);
+
+    if (n56HasDarkSix()) {
+        Class uiLabel = objc_getClass("UILabel");
+        if (uiLabel) {
+            void *mShadow = class_getInstanceMethod(uiLabel, @selector(setShadowColor:));
+            if (mShadow)
+                origLabelSetShadowColor = (void (*)(id, SEL, id))method_setImplementation(mShadow, (void *)n56LabelSetShadowColor);
+        }
+        Class uiSheet = objc_getClass("UIActionSheet");
+        if (uiSheet) {
+            void *mSheetLayout = class_getInstanceMethod(uiSheet, @selector(layoutSubviews));
+            if (mSheetLayout)
+                origActionSheetLayout = (void (*)(id, SEL))method_setImplementation(mSheetLayout, (void *)n56ActionSheetLayout);
+        }
+    }
+}
+@end
+''',
+        encoding="utf-8",
+    )
+
     objs: list[Path] = []
     for nm in (
         "n56_screen.c",
@@ -1032,6 +1362,7 @@ static void n56_install_uninstall_fix(void) {
         "googlemaps.c",
         "savefield.c",
         "n56_uninstall_fix.c",
+        "n56_wallpaper_darksix_fix.m",
     ):
         s = src_dir / nm
         o = tmp / f"fs_{s.stem}.o"
