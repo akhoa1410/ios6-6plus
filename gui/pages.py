@@ -1,4 +1,4 @@
-"""gui/pages.py — 6 clean, minimalist, light-themed bilingual workflow pages."""
+"""gui/pages.py — 7 clean, minimalist, light-themed bilingual workflow pages."""
 from __future__ import annotations
 
 import shlex

@@ -26,7 +26,7 @@ A native **Linux x86_64** build, kernel-patching, flashing, and tethered-boot to
 7. [Bugs & Hardware Issues Resolved (Verified on Real `N56AP`)](#bugs--hardware-issues-resolved-verified-on-real-n56ap)
 8. [Troubleshooting](#troubleshooting)
 9. [Repository Structure](#repository-structure)
-10. [Upstream Credits & License](#upstream-credits--acknowledgments)
+10. [Author, Credits & License](#author-credits--acknowledgments)
 
 ---
 
@@ -103,7 +103,7 @@ If you prefer a clean graphical app instead of typing commands in 3 separate ter
 
 Features of the bundled **minimalist Light-only, Bilingual (`EN` default / live `VI` toggle)** GTK3 + VTE Desktop App:
 - **Interactive 9-Stage Beginner Guide (`Beginner Guide` button):** Complete zero-to-SpringBoard walkthrough with expected outputs, common pitfalls, and **32 verified one-click "Run For Me" step buttons** (keeping full `sudo` and `FLASH-N56AP` safety prompts).
-- **6 ultra-compact sidebar tabs:** *Overview*, *Boot & SSH* (with interactive `10s + 10s` DFU countdown timer), *Setup*, *Build* (full pipelines + granular `01..07` phases), *Flash* (4-step guided NAND flash), and *Repair* (UI v3.4, AppSync v2, Video, Cydia 4 KB, OpenSSH 6.7p1, Ramdisk Rescue & Logs).
+- **7 ultra-compact sidebar tabs:** *Overview*, *Boot & SSH* (with interactive `10s + 10s` DFU countdown timer), *Setup*, *Build* (full pipelines + granular `01..07` phases), *Flash* (4-step guided NAND flash), *Repair* (UI v3.4, AppSync v2, Video, Cydia 4 KB, OpenSSH 6.7p1, Ramdisk Rescue & Logs), and *Credits*.
 - **3-tab embedded light interactive terminal dock** (*Console*, *usbmuxd*, *iproxy*) and 1-click **Desktop & Applications Menu Shortcut** installer.
 
 ---
@@ -496,7 +496,7 @@ ios6-6plus/
 │   ├── i18n.py                       # Complete English (default) and Vietnamese UI localization
 │   ├── guide_dialog.py               # Interactive 9-stage step-by-step Beginner Guide window
 │   ├── guide_content.py              # Bilingual zero-to-SpringBoard walkthrough (expected outputs, pitfalls & actions)
-│   ├── pages.py                      # 6 pages: Overview, Boot & SSH, Setup, Build, Flash, Repair
+│   ├── pages.py                      # 7 pages: Overview, Boot & SSH, Setup, Build, Flash, Repair, Credits
 │   ├── terminal_dock.py              # 3-tab embedded light interactive VTE terminals (Console, usbmuxd, iproxy)
 │   ├── backend.py                    # Read-only workspace, IPSW, keys, artifacts & USB daemon scanner
 │   └── theme.py                      # Clean minimalist Light-only GTK3 CSS stylesheet
