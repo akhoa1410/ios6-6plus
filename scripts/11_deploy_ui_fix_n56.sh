@@ -111,7 +111,7 @@ if [ "${RAMDISK_MODE}" -eq 1 ]; then
         cat "${TMP_KEYS}/${k}.pub" | rssh "/bin/cat > /mnt1/private/etc/ssh/${k}.pub && /bin/chmod 644 /mnt1/private/etc/ssh/${k}.pub && /usr/sbin/chown 0:0 /mnt1/private/etc/ssh/${k}.pub"
     done
     rssh "if [ -f /mnt1/private/etc/ssh/sshd_config ] && ! /usr/bin/grep -q '^UsePrivilegeSeparation no' /mnt1/private/etc/ssh/sshd_config 2>/dev/null; then printf '\nUsePrivilegeSeparation no\nStrictModes no\nHostKey /etc/ssh/ssh_host_ed25519_key\n' >> /mnt1/private/etc/ssh/sshd_config; fi"
-    rssh "/bin/mkdir -p /mnt2/empty /mnt2/log && /bin/chmod 755 /mnt2/empty /mnt2/log && /usr/sbin/chown 0:0 /mnt2/empty /mnt2/log; /bin/rm -rf /mnt2/mobile/Library/Caches/com.apple.keyboards/* /mnt2/tmp/doublesix_appsize.log 2>/dev/null || true"
+    rssh "/bin/mkdir -p /mnt2/empty /mnt2/log && /bin/chmod 755 /mnt2/empty /mnt2/log && /usr/sbin/chown 0:0 /mnt2/empty /mnt2/log; /bin/rm -rf /mnt2/mobile/Library/Caches/com.apple.keyboards/* /mnt2/mobile/Library/Caches/com.apple.IconsCache/* /mnt2/tmp/doublesix_appsize.log 2>/dev/null || true"
 
     echo "=== [4/4] Kiem tra nhanh TLS/Wi-Fi/dpkg & unmount sach ==="
     rssh "
@@ -143,8 +143,8 @@ if [ -d "${BUNDLE_DIR}" ] && [ -f "${PREF_PLIST}" ]; then
     cat "${PREF_PLIST}" | rssh "cat > /Library/PreferenceLoader/Preferences/N56Display.plist && chmod 644 /Library/PreferenceLoader/Preferences/N56Display.plist && chown 0:0 /Library/PreferenceLoader/Preferences/N56Display.plist"
 fi
 
-echo "=== [3/4] Xoa cache ban phim cu & sync ==="
-rssh "rm -rf /var/mobile/Library/Caches/com.apple.keyboards/* /private/var/tmp/doublesix_appsize.log 2>/dev/null || true; sync"
+echo "=== [3/4] Xoa cache ban phim & icon cu (IconsCache) & sync ==="
+rssh "rm -rf /var/mobile/Library/Caches/com.apple.keyboards/* /var/mobile/Library/Caches/com.apple.IconsCache/* /private/var/tmp/doublesix_appsize.log 2>/dev/null || true; sync"
 
 echo "=== [4/4] Respring SpringBoard de ap dung ngay giao dien 5.5\" v3 ==="
 rssh "killall -9 SpringBoard Preferences 2>/dev/null || true"
