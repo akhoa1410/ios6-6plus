@@ -1018,18 +1018,23 @@ static void n56_install_uninstall_fix(void) {
         encoding="utf-8",
     )
 
-    # 8. Wallpaper Preview (16:9 -568h) + DarkSix Compatibility Fix (v3.6):
+    # 8. Wallpaper Preview (16:9 -568h) + DarkSix Compatibility Fix (v3.7):
     #   (a) Stock iOS 6 PLIsTallScreen() checks exact currentMode.size == (640, 1136), which
     #       returns FALSE on 1080x1920 (N56AP), causing Settings -> Brightness & Wallpaper to
     #       load the 3:2 iPhone 4S overlays (226x328) and vertically squish both Lock/Home
     #       Screen previews & miniature Home Screen app icons. Redirect the overlay lookups
     #       to the 16:9 _2only_-568h@2x assets (226x385 = 113x192.5pt) at exact scale 2.0f.
-    #   (b) DarkSix.dylib's -[UIImageView setImage:] / didMoveToSuperview darkens/inverts all
-    #       UIImageViews inside any UITableViewCell (including WallpaperPreviewCell), turning
-    #       Lock Screen clock text pitch-black and muddying/darkening miniature app icons.
-    #       Promote WallpaperPreviewCell's 5 preview UIImageViews to a 0-ivar UIImageView
-    #       subclass prefixed "UIAlert..." (which DarkSix's skipView exempts) so previews
-    #       render crisp white clock text and bright full-color mini icons.
+    #   (b) DarkSix.dylib darkens/inverts WallpaperPreviewCell's 5 UIImageViews via TWO paths:
+    #       (1) -[UIImageView setImage:] / didMoveToSuperview (exempts "UIAlert..." prefix), AND
+    #       (2) -[UITableViewCell layoutSubviews] (0x14838 -> recursive walker 0x2c39c -> 0x2c0d0
+    #           -> [subview setImage:darkened] at 0x2c8b8), which NEVER calls skipView() and
+    #           re-renders images up to 360,000 px at 1x while darkening/inverting pixels
+    #           (turning white 9:41 Lock Screen clock text pitch-black and making mini app icons
+    #           blurry/dark).
+    #       Promote WallpaperPreviewCell's 5 preview UIImageViews to a 0-ivar subclass
+    #       "UIAlertSafePreviewImageView" that BOTH triggers DarkSix's skipView AND overrides
+    #       setImage:/setHighlightedImage:/setBackgroundColor: to reject ANY call whose return
+    #       address falls inside DarkSix.dylib's __TEXT segment [gDarkSixLo, gDarkSixHi).
     #   (c) DarkSix's -[UILabel setShadowColor:] (and CGContextSetShadowWithColor) does not
     #       exempt UIActionSheet/UIAlertButton and rewrites the light/white (0,+1) button
     #       highlight shadow to solid near-black (white=0.15, alpha=1.0), doubling every
@@ -1041,6 +1046,7 @@ static void n56_install_uninstall_fix(void) {
 #include <string.h>
 #include <sys/sysctl.h>
 #include <mach-o/dyld.h>
+#include <mach-o/loader.h>
 
 extern Class objc_getClass(const char *name);
 extern const char *object_getClassName(id obj);
@@ -1048,8 +1054,10 @@ extern Class object_getClass(id obj);
 extern Class object_setClass(id obj, Class cls);
 extern Class objc_allocateClassPair(Class superclass, const char *name, size_t extraBytes);
 extern void objc_registerClassPair(Class cls);
+extern signed char class_addMethod(Class cls, SEL name, void *imp, const char *types);
 extern void *class_getInstanceMethod(Class cls, SEL name);
 extern void *class_getClassMethod(Class cls, SEL name);
+extern void *method_getImplementation(void *m);
 extern void *method_setImplementation(void *m, void *imp);
 extern void *class_getInstanceVariable(Class cls, const char *name);
 extern long ivar_getOffset(void *ivar);
@@ -1082,8 +1090,13 @@ extern const float *CGColorGetComponents(void *color);
 
 static int gDarkSixChecked;
 static int gDarkSixPresent;
+static uintptr_t gDarkSixLo;
+static uintptr_t gDarkSixHi;
 static Class gSafePreviewImgCls;
 static int gWallPreviewHooked;
+static void (*origUIImgViewSetImage)(id, SEL, id);
+static void (*origUIImgViewSetHlImage)(id, SEL, id);
+static void (*origUIViewSetBgColor)(id, SEL, id);
 
 static int n56HasDarkSix(void) {
     if (gDarkSixChecked && gDarkSixPresent) return 1;
@@ -1093,11 +1106,52 @@ static int n56HasDarkSix(void) {
         if (nm && strstr(nm, "DarkSix")) {
             gDarkSixPresent = 1;
             gDarkSixChecked = 1;
+            const struct mach_header *mh = _dyld_get_image_header(i);
+            intptr_t slide = _dyld_get_image_vmaddr_slide(i);
+            if (mh && mh->magic == MH_MAGIC) {
+                const uint8_t *p = (const uint8_t *)(mh + 1);
+                for (uint32_t k = 0; k < mh->ncmds; k++) {
+                    const struct load_command *lc = (const struct load_command *)p;
+                    if (lc->cmd == LC_SEGMENT) {
+                        const struct segment_command *sg = (const struct segment_command *)lc;
+                        if (!strcmp(sg->segname, "__TEXT")) {
+                            gDarkSixLo = (uintptr_t)(slide + (intptr_t)sg->vmaddr);
+                            gDarkSixHi = gDarkSixLo + (uintptr_t)sg->vmsize;
+                            break;
+                        }
+                    }
+                    p += lc->cmdsize;
+                }
+            }
             return 1;
         }
     }
     gDarkSixChecked = 1;
     return 0;
+}
+
+static void n56SafePreviewSetImage(id self, SEL cmd, id img) {
+    uintptr_t caller = (uintptr_t)__builtin_return_address(0);
+    if (gDarkSixHi > gDarkSixLo && caller >= gDarkSixLo && caller < gDarkSixHi)
+        return;
+    if (origUIImgViewSetImage)
+        origUIImgViewSetImage(self, cmd, img);
+}
+
+static void n56SafePreviewSetHlImage(id self, SEL cmd, id img) {
+    uintptr_t caller = (uintptr_t)__builtin_return_address(0);
+    if (gDarkSixHi > gDarkSixLo && caller >= gDarkSixLo && caller < gDarkSixHi)
+        return;
+    if (origUIImgViewSetHlImage)
+        origUIImgViewSetHlImage(self, cmd, img);
+}
+
+static void n56SafePreviewSetBgColor(id self, SEL cmd, id color) {
+    uintptr_t caller = (uintptr_t)__builtin_return_address(0);
+    if (gDarkSixHi > gDarkSixLo && caller >= gDarkSixLo && caller < gDarkSixHi)
+        return;
+    if (origUIViewSetBgColor)
+        origUIViewSetBgColor(self, cmd, color);
 }
 
 static float n56ColorLuma(id uiColor, float *outAlpha) {
@@ -1161,24 +1215,39 @@ static id n56ImageNamedInBundle(id self, SEL cmd, id name, id bundle) {
 static void (*origWallCreateViews)(id, SEL);
 static void (*origWallLayoutSubviews)(id, SEL);
 
+static void n56EnsureSafePreviewClass(Class uiImgCls) {
+    if (gSafePreviewImgCls || !uiImgCls) return;
+    void *mSet = class_getInstanceMethod(uiImgCls, @selector(setImage:));
+    if (mSet) origUIImgViewSetImage = (void (*)(id, SEL, id))method_getImplementation(mSet);
+    void *mHl = class_getInstanceMethod(uiImgCls, @selector(setHighlightedImage:));
+    if (mHl) origUIImgViewSetHlImage = (void (*)(id, SEL, id))method_getImplementation(mHl);
+    Class uiViewCls = objc_getClass("UIView");
+    if (uiViewCls) {
+        void *mBg = class_getInstanceMethod(uiViewCls, @selector(setBackgroundColor:));
+        if (mBg) origUIViewSetBgColor = (void (*)(id, SEL, id))method_getImplementation(mBg);
+    }
+    Class existing = objc_getClass("UIAlertSafePreviewImageView");
+    if (existing) {
+        gSafePreviewImgCls = existing;
+        return;
+    }
+    Class pair = objc_allocateClassPair(uiImgCls, "UIAlertSafePreviewImageView", 0);
+    if (pair) {
+        class_addMethod(pair, @selector(setImage:), (void *)n56SafePreviewSetImage, "v@:@");
+        class_addMethod(pair, @selector(setHighlightedImage:), (void *)n56SafePreviewSetHlImage, "v@:@");
+        class_addMethod(pair, @selector(setBackgroundColor:), (void *)n56SafePreviewSetBgColor, "v@:@");
+        objc_registerClassPair(pair);
+        gSafePreviewImgCls = pair;
+    }
+}
+
 static void n56ProtectWallpaperPreviewCell(id cell) {
     if (!cell) return;
     Class cls = object_getClass(cell);
     Class uiImgCls = objc_getClass("UIImageView");
     if (!cls || !uiImgCls) return;
     int darkSix = n56HasDarkSix();
-    if (darkSix && !gSafePreviewImgCls) {
-        Class existing = objc_getClass("UIAlertSafePreviewImageView");
-        if (existing) {
-            gSafePreviewImgCls = existing;
-        } else {
-            Class pair = objc_allocateClassPair(uiImgCls, "UIAlertSafePreviewImageView", 0);
-            if (pair) {
-                objc_registerClassPair(pair);
-                gSafePreviewImgCls = pair;
-            }
-        }
-    }
+    if (darkSix) n56EnsureSafePreviewClass(uiImgCls);
     static const char *const kIvars[5] = {
         "_lockScreenOverlayView",
         "_homeScreenFrameOverlayView",
